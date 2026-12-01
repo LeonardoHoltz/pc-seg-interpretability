@@ -6,7 +6,7 @@
       "name": "LitePT-small \u00b7 ScanNet 20",
       "config": "configs/scannet/semseg-litept-v1m1-0-small.py",
       "weight": "weights/litept_scannet.pth",
-      "classNames": "config/scannet_subset/classes.json",
+      "classNames": "config/scannet/classes.json",
       "description": "Fast indoor semantic segmentation, 20 ScanNet classes."
     },
     "ptv3-s3dis13": {
@@ -20,7 +20,7 @@
       "name": "LitePT-small \u00b7 untrained",
       "config": "configs/scannet/semseg-litept-v1m1-0-small.py",
       "weight": null,
-      "classNames": "config/scannet_subset/classes.json",
+      "classNames": "config/scannet/classes.json",
       "description": "Randomly initialised. For checking the plumbing, not the model."
     }
   }

@@ -93,7 +93,7 @@ defaults and request timeouts.
 
   "datasets": {
     "demo":           { "path": "scenes", "prefix": "" },
-    "scannet_subset": { "path": "scenes/scannet_subset", "primaryField": "segment20" }
+    "scannet":        { "path": "scenes/scannet", "primaryField": "segment20" }
   },
 
   "inference": {
@@ -232,7 +232,7 @@ dataset on Hugging Face is what the ScanNet scenes here expect.
 
 Two ways to get it:
 
-**git clone (git-xet)** — run from the repo root; clones to `./scannet-compressed/`.
+**git clone (git-xet)** — run from the repo root; clones to `./scenes/scannet/`.
 
 ```bash
 # Install git-xet (https://hf.co/docs/hub/git-xet)
@@ -240,29 +240,29 @@ brew install git-xet
 git xet install
 
 # When prompted for a password, use an access token from https://huggingface.co/settings/tokens
-git clone https://huggingface.co/datasets/Pointcept/scannet-compressed
+git clone https://huggingface.co/datasets/Pointcept/scannet-compressed scenes/scannet
 ```
 
 To fetch only the file pointers without downloading the large data files:
 
 ```bash
-GIT_LFS_SKIP_SMUDGE=1 git clone https://huggingface.co/datasets/Pointcept/scannet-compressed
+GIT_LFS_SKIP_SMUDGE=1 git clone https://huggingface.co/datasets/Pointcept/scannet-compressed scenes/scannet
 ```
 
-**Hugging Face CLI** — downloads to `./scannet-compressed/`.
+**Hugging Face CLI** — downloads to `./scenes/scannet/`.
 
 ```bash
 # Install the hf CLI
 curl -LsSf https://hf.co/cli/install.sh | bash
 
-# Download directly into ./scannet-compressed/
-hf download Pointcept/scannet-compressed --repo-type=dataset --local-dir ./scannet-compressed
+# Download directly into ./scenes/scannet/
+hf download Pointcept/scannet-compressed --repo-type=dataset --local-dir ./scenes/scannet
 ```
 
 The dataset is a single tarball — extract it in place:
 
 ```bash
-tar -xzf ./scannet-compressed/scannet.tar.gz -C ./scannet-compressed
+tar -xzf ./scenes/scannet/scannet.tar.gz -C ./scenes/scannet
 ```
 
 ---
@@ -302,7 +302,7 @@ of the repo while the points are bulk data. A `classes.json` at any level applie
 **everything beneath it**, so a whole dataset is described once:
 
 ```
-config/scannet_subset/classes.json      <- applies to all 12 scenes below
+config/scannet/classes.json             <- applies to every ScanNet scene
 config/my_scan.classes.json             <- applies to that one scene
 ```
 
@@ -316,7 +316,7 @@ single field. A config may also nominate the **class field** with `primaryField`
 matters for a dataset shipping several label sets (ScanNet has both `segment20` and
 `segment200`).
 
-`config/scannet_subset/classes.json` is a worked example, generated from Pointcept's own
+`config/scannet/classes.json` is a worked example, generated from Pointcept's own
 `scannet200_constants.py`, so the 20 and 200 class names and the official ScanNet colours
 are the real ones rather than approximations. `segment20`/`segment200` store the *index*
 into `VALID_CLASS_IDS_*` with `-1` for unlabelled, and the config maps that back to names.
@@ -750,7 +750,7 @@ just compiled against.
 automatically, falling back to the published image if you have not built it. The repo is
 mounted read-only with `PYTHONPATH` pointing at *this* checkout, so the image's own bundled
 `/workspace/Pointcept` is shadowed and the code served is the code in `pointcept/`. It picks
-up `config/scannet_subset/classes.json` for the legend automatically and publishes on
+up `config/scannet/classes.json` for the legend automatically and publishes on
 `127.0.0.1:8500`.
 
 The script finds the GPU three ways, in order: `--gpus all`, then `--runtime=nvidia`, then
@@ -779,7 +779,7 @@ Without docker, the entry point is the same:
 cd pointcept && python tools/serve_inference.py \
     --config-file configs/scannet/semseg-pt-v3m1-0-base.py \
     --weight exp/.../model_best.pth \
-    --class-names ../config/scannet_subset/classes.json --port 8500
+    --class-names ../config/scannet/classes.json --port 8500
 ```
 
 The model is built once, at startup, and then waits — a request costs a forward pass and
