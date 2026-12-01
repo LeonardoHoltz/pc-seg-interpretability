@@ -538,13 +538,17 @@ function buildAttributePanel() {
 
     const txt = el("div", "txt");
     txt.appendChild(el("div", "l", opt.label ?? opt.name));
+    // Badges say what a field means; whether it rides Potree's classification
+    // channel or an extra attribute is a rendering detail. Instance values are
+    // object ids, not classes.
+    const isInstance = opt.name === state.info.roles?.instance?.field;
     const sub = opt.kind === "builtin" ? "derived"
-      : `${opt.source ?? opt.name}${opt.numClasses ? ` · ${opt.numClasses} classes` : ""}`;
+      : `${opt.source ?? opt.name}${opt.numClasses ? ` · ${opt.numClasses} ${isInstance ? "ids" : "classes"}` : ""}`;
     txt.appendChild(el("div", "k", sub));
     item.appendChild(txt);
 
-    if (opt.kind === "classification") item.appendChild(el("span", "badge lut", "classes"));
-    else if (opt.kind === "categorical") item.appendChild(el("span", "badge seg", "categorical"));
+    if (isInstance) item.appendChild(el("span", "badge seg", "ids"));
+    else if (opt.kind === "classification" || opt.kind === "categorical") item.appendChild(el("span", "badge lut", "classes"));
     else if (opt.kind === "prediction") item.appendChild(el("span", "badge inf", opt.classes ? "classes" : "scalar"));
     else if (opt.kind === "saliency") item.appendChild(el("span", "badge inf", "saliency"));
     else if (opt.kind === "continuous") item.appendChild(el("span", "badge", "scalar"));
