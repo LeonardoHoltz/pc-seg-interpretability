@@ -172,6 +172,9 @@ function sceneMatches(scene, needle) {
 
 const SEG_HINT = /^(label|labels|classification|class|semantic|seg|segmentation|instance|category|panoptic|object)/i;
 
+// Keys of groups the user has explicitly expanded; all others start collapsed.
+const expandedGroups = new Set();
+
 function renderSceneList() {
   const list = $("#scene-list");
   list.innerHTML = "";
@@ -196,9 +199,49 @@ function renderSceneList() {
     groups.get(key).push(s);
   }
 
+  // When filtering, expand everything so results are visible.
+  const filtering = needle.length > 0;
+
   for (const [folder, scenes] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
-    list.appendChild(el("div", "group-label", folder || "scenes"));
-    for (const scene of scenes) list.appendChild(renderSceneCard(scene));
+    const key = folder || "scenes";
+    // Auto-expand the group that contains the currently open scene.
+    const hasActive = scenes.some((s) => s.id === state.currentId);
+    if (hasActive) expandedGroups.add(key);
+
+    const isExpanded = filtering || expandedGroups.has(key);
+
+    const group = el("div", "scene-group");
+    if (!isExpanded) group.classList.add("collapsed");
+
+    const header = el("div", "group-label");
+    header.appendChild(el("span", "group-caret", "▾"));
+    header.appendChild(el("span", "", key.toUpperCase()));
+    header.appendChild(el("span", "group-count", `${scenes.length}`));
+
+    const body = el("div", "scene-group-body");
+
+    const populate = () => {
+      if (body.dataset.loaded) return;
+      body.dataset.loaded = "1";
+      for (const scene of scenes) body.appendChild(renderSceneCard(scene));
+    };
+
+    header.addEventListener("click", () => {
+      const closing = !group.classList.contains("collapsed");
+      group.classList.toggle("collapsed");
+      if (closing) {
+        expandedGroups.delete(key);
+      } else {
+        expandedGroups.add(key);
+        populate();
+      }
+    });
+    group.appendChild(header);
+
+    if (isExpanded) populate();
+    group.appendChild(body);
+
+    list.appendChild(group);
   }
 }
 
@@ -434,21 +477,40 @@ function attributeOptions() {
   if (!info) return [];
   const out = [];
 
+  // Inference attributes identified from scene metadata — works for both
+  // new-format (kind already set) and old cached scenes (kind was "categorical"
+  // or "continuous" before this distinction was added).
+  const inferenceNames = new Set([
+    ...(info.prediction ? ["prediction", "prediction_score"] : []),
+    ...(info.saliencyRuns ?? []).map((r) => r.attribute).filter(Boolean),
+    ...(info.saliency?.attribute ? [info.saliency.attribute] : []),
+  ]);
+
   for (const a of info.attributes) {
-    if (a.kind === "color") {
-      out.push({ ...a, potreeName: "rgba", label: "RGB colour", kind: "color" });
-    } else if (a.kind === "classification") {
-      out.push({ ...a, potreeName: "classification", kind: "classification" });
-    } else if (a.name === "intensity") {
-      out.push({ ...a, potreeName: "intensity", kind: "intensity" });
-      out.push({ ...a, potreeName: "intensity gradient", label: "Intensity (gradient)", kind: "intensity" });
+    const isInference = inferenceNames.has(a.name);
+    const kind = isInference && (a.kind === "categorical" || a.kind === "continuous")
+      ? (a.classes ? "prediction" : a.name === "prediction_score" ? "prediction" : "saliency")
+      : a.kind;
+
+    if (kind === "color") {
+      out.push({ ...a, kind, potreeName: "rgba", label: "RGB colour", group: "scene" });
+    } else if (kind === "classification") {
+      out.push({ ...a, kind, potreeName: "classification", group: "annotation" });
+    } else if (a.name === "intensity" && !isInference) {
+      out.push({ ...a, kind, potreeName: "intensity", group: "scene" });
+      out.push({ ...a, kind, potreeName: "intensity gradient", label: "Intensity (gradient)", group: "scene" });
+    } else if (kind === "prediction" || kind === "saliency") {
+      out.push({ ...a, kind, potreeName: a.name, group: "inference" });
     } else {
-      out.push({ ...a, potreeName: a.name });
+      out.push({ ...a, kind, potreeName: a.name, group: kind === "categorical" ? "annotation" : "scene" });
     }
   }
 
-  out.push({ name: "__elevation", potreeName: "elevation", label: "Elevation", kind: "builtin" });
-  out.push({ name: "__lod", potreeName: "level of detail", label: "Octree level", kind: "builtin" });
+  out.push({ name: "__elevation", potreeName: "elevation", label: "Elevation", kind: "builtin", group: "scene" });
+  out.push({ name: "__lod", potreeName: "level of detail", label: "Octree level", kind: "builtin", group: "scene" });
+
+  const GROUP_ORDER = { annotation: 0, scene: 1, inference: 2 };
+  out.sort((a, b) => (GROUP_ORDER[a.group] ?? 1) - (GROUP_ORDER[b.group] ?? 1));
   return out;
 }
 
@@ -458,7 +520,15 @@ function buildAttributePanel() {
   const options = attributeOptions();
   $("#attr-count").textContent = `${options.length}`;
 
+  const GROUP_LABELS = { annotation: "Labels", scene: "Scene", inference: "Inference" };
+  let currentGroup = null;
+
   for (const opt of options) {
+    if (opt.group !== currentGroup) {
+      currentGroup = opt.group;
+      if (currentGroup) host.appendChild(el("div", "attr-group", GROUP_LABELS[currentGroup] ?? currentGroup));
+    }
+
     const item = el("div", "attr");
     item.dataset.key = opt.potreeName;
 
@@ -468,13 +538,19 @@ function buildAttributePanel() {
 
     const txt = el("div", "txt");
     txt.appendChild(el("div", "l", opt.label ?? opt.name));
+    // Badges say what a field means; whether it rides Potree's classification
+    // channel or an extra attribute is a rendering detail. Instance values are
+    // object ids, not classes.
+    const isInstance = opt.name === state.info.roles?.instance?.field;
     const sub = opt.kind === "builtin" ? "derived"
-      : `${opt.source ?? opt.name}${opt.numClasses ? ` · ${opt.numClasses} classes` : ""}`;
+      : `${opt.source ?? opt.name}${opt.numClasses ? ` · ${opt.numClasses} ${isInstance ? "ids" : "classes"}` : ""}`;
     txt.appendChild(el("div", "k", sub));
     item.appendChild(txt);
 
-    if (opt.kind === "classification") item.appendChild(el("span", "badge lut", "classes"));
-    else if (opt.kind === "categorical") item.appendChild(el("span", "badge seg", "categorical"));
+    if (isInstance) item.appendChild(el("span", "badge seg", "ids"));
+    else if (opt.kind === "classification" || opt.kind === "categorical") item.appendChild(el("span", "badge lut", "classes"));
+    else if (opt.kind === "prediction") item.appendChild(el("span", "badge inf", opt.classes ? "classes" : "scalar"));
+    else if (opt.kind === "saliency") item.appendChild(el("span", "badge inf", "saliency"));
     else if (opt.kind === "continuous") item.appendChild(el("span", "badge", "scalar"));
     else if (opt.kind === "color") item.appendChild(el("span", "badge", "rgb"));
 
@@ -485,7 +561,8 @@ function buildAttributePanel() {
 
 function swatchFor(opt) {
   if (opt.kind === "color") return "linear-gradient(135deg,#e05c68,#45c78a,#4e9eff)";
-  if (opt.kind === "classification" || opt.kind === "categorical") {
+  if (opt.kind === "classification" || opt.kind === "categorical"
+      || (opt.kind === "prediction" && opt.classes)) {
     const classes = opt.classes ?? state.info?.classification?.classes ?? [];
     const cols = classes.slice(0, 4).map((c) => rgbCss(c.color));
     if (cols.length === 0) return "#555";
@@ -514,7 +591,8 @@ function swatchFor(opt) {
 let gradientCache = { key: null, value: null };
 
 function currentGradient(opt, st) {
-  if (opt.kind !== "categorical") return Potree.Gradients[st.gradient];
+  const isCategorical = opt.kind === "categorical" || (opt.kind === "prediction" && opt.classes);
+  if (!isCategorical) return Potree.Gradients[st.gradient];
 
   const cs = classStateFor(opt);
   const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(c.index)?.color ?? c.color }));
@@ -523,6 +601,39 @@ function currentGradient(opt, st) {
     gradientCache = { key, value: categoricalGradient(classes, opt.min, opt.max) };
   }
   return gradientCache.value;
+}
+
+/**
+ * An exact colour table for a class field: one nearest-filtered texel per
+ * integer value, like Potree's own classification LUT. The stepped gradient
+ * above lives in a 64px canvas, so any two classes closer than span/64 (most
+ * of ScanNet 200) blend into one colour. Null when the span cannot be a
+ * texture row; the caller then falls back to that gradient.
+ */
+let classTextureCache = { key: null, value: null };
+
+function classTexture(opt, material) {
+  const width = opt.max - opt.min + 1;
+  const maxWidth = viewer.renderer.capabilities?.maxTextureSize ?? 4096;
+  if (!Number.isInteger(opt.min) || !Number.isInteger(opt.max) || width > maxWidth) return null;
+
+  const cs = classStateFor(opt);
+  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(c.index)?.color ?? c.color }));
+  const key = `${opt.potreeName}|${opt.min}|${opt.max}|${classes.map((c) => c.color.join(",")).join("|")}`;
+  if (classTextureCache.key === key) return classTextureCache.value;
+
+  const data = new Uint8Array(width * 4);
+  // Values no class claims get the LUT's DEFAULT grey (see applyClassification).
+  for (let i = 0; i < width; i++) data.set([89, 97, 107, 255], i * 4);
+  for (const c of classes) data.set([...c.color, 255], (c.value - opt.min) * 4);
+
+  // Potree's three.js is private; its classification LUT lends the DataTexture type.
+  const lut = material.classificationTexture;
+  const texture = new lut.constructor(data, width, 1, lut.format);
+  texture.magFilter = texture.minFilter = lut.magFilter;
+  texture.needsUpdate = true;
+  classTextureCache = { key, value: texture };
+  return texture;
 }
 
 function styleMaterial(pointcloud) {
@@ -576,7 +687,17 @@ function styleMaterial(pointcloud) {
     : (available.includes("rgba") ? "rgba" : "elevation");
 
   const st = attrStateFor(opt);
-  if (opt.kind === "categorical" || opt.kind === "continuous") {
+  const isClassField = opt.kind === "categorical" || (opt.kind === "prediction" && opt.classes);
+  const table = isClassField ? classTexture(opt, material) : null;
+  if (table) {
+    // What Potree's gradient setter does, _gradient included so that assigning a
+    // real ramp later regenerates the texture instead of keeping this one.
+    material._gradient = table;
+    material.gradientTexture = material.uniforms.gradient.value = table;
+    // Half a value of margin puts each integer on its texel's centre.
+    material.setRange(opt.potreeName, [opt.min - 0.5, opt.max + 0.5]);
+  } else if (opt.kind === "categorical" || opt.kind === "continuous"
+      || opt.kind === "prediction" || opt.kind === "saliency") {
     material.gradient = currentGradient(opt, st);
     material.setRange(opt.potreeName, st.range.slice());
   } else if (opt.kind === "intensity") {
@@ -622,8 +743,9 @@ function attrStateFor(opt) {
     // scaling it to its own extremes shows one grey cloud.
     const opening = opt.displayRange
       ?? (signed ? symmetricRange(opt) : [opt.min ?? 0, opt.max ?? 1]);
+    const isCategoricalLike = opt.kind === "categorical" || (opt.kind === "prediction" && opt.classes);
     state.attrState.set(key, {
-      gradient: opt.kind === "categorical" ? null : (signed ? "DIVERGING" : "SPECTRAL"),
+      gradient: isCategoricalLike ? null : (signed ? "DIVERGING" : "SPECTRAL"),
       range: opening.slice(),
     });
   }
@@ -675,7 +797,8 @@ function buildMappingPanel(opt) {
   const host = $("#mapping-content");
   host.innerHTML = "";
   $("#mapping-title").textContent =
-    opt.kind === "classification" || opt.kind === "categorical" ? "Classes" : "Mapping";
+    opt.kind === "classification" || opt.kind === "categorical"
+    || (opt.kind === "prediction" && opt.classes) ? "Classes" : "Mapping";
 
   if (opt.kind === "color") {
     host.appendChild(el("div", "note",
@@ -688,7 +811,8 @@ function buildMappingPanel(opt) {
       : "Colour by octree level, which shows how the viewer is streaming detail."));
     return;
   }
-  if (opt.kind === "classification" || opt.kind === "categorical") {
+  if (opt.kind === "classification" || opt.kind === "categorical"
+      || (opt.kind === "prediction" && opt.classes)) {
     buildClassPanel(host, opt);
     return;
   }
@@ -1139,6 +1263,10 @@ for (const btn of document.querySelectorAll("#left-tabs button")) {
       page.classList.toggle("on", page.dataset.page === btn.dataset.tab);
     }
     if (btn.dataset.tab === "segmentation") segmentation.loadPreview();
+    if (btn.dataset.tab === "interpretability") {
+      segmentation.loadPreview();
+      segmentation.renderInterpretability();
+    }
   });
 }
 
