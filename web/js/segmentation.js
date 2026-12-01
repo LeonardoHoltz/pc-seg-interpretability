@@ -623,13 +623,17 @@ export function createSegmentation({
     renderAblation(host);
   }
 
+  const openBlocks = new Set();
   function collapsible(block) {
     const head = block.querySelector(".seg-head-plain");
     if (!head) return;
-    const caret = el("span", "seg-caret", "▾");
-    head.prepend(caret);
-    block.classList.add("collapsed");
-    head.addEventListener("click", () => block.classList.toggle("collapsed"));
+    // Keyed by title: every render() rebuilds the block, so open state must outlive the DOM.
+    const key = head.textContent;
+    head.prepend(el("span", "seg-caret", "▾"));
+    block.classList.toggle("collapsed", !openBlocks.has(key));
+    head.addEventListener("click", () => {
+      if (block.classList.toggle("collapsed")) openBlocks.delete(key); else openBlocks.add(key);
+    });
   }
 
   /**

@@ -45,12 +45,12 @@ html, body {
 /* Uppercase micro-headings, two tiers: accent = a section's own title;
    faint = a quieter sub-heading or column head inside a section. */
 .group-label, .lib-group, .seg-head, .seg-head-plain, .section > header h2 {
-  font-size: 10px; font-weight: 600; letter-spacing: .7px;
+  font-size: 12px; font-weight: 600; letter-spacing: .7px;
   text-transform: uppercase; color: var(--accent);
 }
 .attr-group, .seg-withheld-head, .sal-runs-head, .dock > header h2,
 .abl-when, .abl-table th, .cp-table th {
-  font-size: 9.5px; font-weight: 600; letter-spacing: .5px;
+  font-size: 11px; font-weight: 600; letter-spacing: .5px;
   text-transform: uppercase; color: var(--text-faint);
 }
 
@@ -72,8 +72,9 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
 }
 
 /* Disclosure carets. Rotation stays with each component (collapse vs open). */
-.group-caret, .lib-caret, .section > header .caret, .dock > header .caret {
-  font-size: 9px; color: var(--text-faint);
+.group-caret, .lib-caret, .section > header .caret, .dock > header .caret,
+.seg-block > .seg-head-plain .seg-caret {
+  font-size: 14px; color: var(--text-faint);
   transition: transform .15s ease; flex: none;
 }
 
@@ -654,7 +655,7 @@ select, .btn {
 }
 .tree-row:hover { background: var(--bg-hover); }
 .tree-row.selected { background: rgba(78,158,255,.10); border-color: var(--accent); }
-.tree-row .lib-caret { width: 8px; }
+.tree-row .lib-caret { width: 12px; }
 .tree-row.open > .lib-caret { transform: rotate(90deg); }
 
 .tree-scene { font-size: 12.5px; font-weight: 500; }
@@ -864,10 +865,6 @@ input[type=range]:disabled::-moz-range-thumb { background: var(--text-faint); }
 #interpretability-body .seg-block { border-top-color: var(--accent-dim); }
 
 .seg-block > .seg-head-plain { cursor: pointer; gap: 6px; justify-content: flex-start; }
-.seg-block > .seg-head-plain .seg-caret {
-  font-size: 9px; color: var(--text-faint);
-  transition: transform .15s ease; flex: none;
-}
 .seg-block.collapsed > .seg-head-plain .seg-caret { transform: rotate(-90deg); }
 .seg-block.collapsed > :not(.seg-head-plain) { display: none; }
 
