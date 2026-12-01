@@ -599,6 +599,39 @@ function currentGradient(opt, st) {
   return gradientCache.value;
 }
 
+/**
+ * An exact colour table for a class field: one nearest-filtered texel per
+ * integer value, like Potree's own classification LUT. The stepped gradient
+ * above lives in a 64px canvas, so any two classes closer than span/64 (most
+ * of ScanNet 200) blend into one colour. Null when the span cannot be a
+ * texture row; the caller then falls back to that gradient.
+ */
+let classTextureCache = { key: null, value: null };
+
+function classTexture(opt, material) {
+  const width = opt.max - opt.min + 1;
+  const maxWidth = viewer.renderer.capabilities?.maxTextureSize ?? 4096;
+  if (!Number.isInteger(opt.min) || !Number.isInteger(opt.max) || width > maxWidth) return null;
+
+  const cs = classStateFor(opt);
+  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(c.index)?.color ?? c.color }));
+  const key = `${opt.potreeName}|${opt.min}|${opt.max}|${classes.map((c) => c.color.join(",")).join("|")}`;
+  if (classTextureCache.key === key) return classTextureCache.value;
+
+  const data = new Uint8Array(width * 4);
+  // Values no class claims get the LUT's DEFAULT grey (see applyClassification).
+  for (let i = 0; i < width; i++) data.set([89, 97, 107, 255], i * 4);
+  for (const c of classes) data.set([...c.color, 255], (c.value - opt.min) * 4);
+
+  // Potree's three.js is private; its classification LUT lends the DataTexture type.
+  const lut = material.classificationTexture;
+  const texture = new lut.constructor(data, width, 1, lut.format);
+  texture.magFilter = texture.minFilter = lut.magFilter;
+  texture.needsUpdate = true;
+  classTextureCache = { key, value: texture };
+  return texture;
+}
+
 function styleMaterial(pointcloud) {
   const material = pointcloud.material;
   const r = state.render;
@@ -650,7 +683,16 @@ function styleMaterial(pointcloud) {
     : (available.includes("rgba") ? "rgba" : "elevation");
 
   const st = attrStateFor(opt);
-  if (opt.kind === "categorical" || opt.kind === "continuous"
+  const isClassField = opt.kind === "categorical" || (opt.kind === "prediction" && opt.classes);
+  const table = isClassField ? classTexture(opt, material) : null;
+  if (table) {
+    // What Potree's gradient setter does, _gradient included so that assigning a
+    // real ramp later regenerates the texture instead of keeping this one.
+    material._gradient = table;
+    material.gradientTexture = material.uniforms.gradient.value = table;
+    // Half a value of margin puts each integer on its texel's centre.
+    material.setRange(opt.potreeName, [opt.min - 0.5, opt.max + 0.5]);
+  } else if (opt.kind === "categorical" || opt.kind === "continuous"
       || opt.kind === "prediction" || opt.kind === "saliency") {
     material.gradient = currentGradient(opt, st);
     material.setRange(opt.potreeName, st.range.slice());

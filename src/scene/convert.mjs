@@ -154,7 +154,9 @@ export function convertScene(id, options = {}) {
     });
   }
 
-  for (const s of scalars) {
+  // A primary field that went in as `classification` is already stored once.
+  const extras = classification ? scalars.filter((s) => s !== primary) : scalars;
+  for (const s of extras) {
     const isIntensity = s.source.toLowerCase() === "intensity";
     const counts = s.kind === "categorical" ? histogram(s.data, valid) : null;
     const data = s.data;
