@@ -37,6 +37,15 @@ export function createSegmentation({
     // The service's own catalogue of loadable models.
     models: { list: null, active: null, classNames: null, switching: false, error: null },
     sal: { running: false, status: "", method: "input_x_gradient" },
+    // Activation maximisation: no scene, no object -- just a class.
+    fv: { running: false, status: "", classValue: null, mode: "occupancy",
+          side: 16, steps: 300, sparsity: 0.5,
+          seeds: 10, add: 4, radius: 0.02, growPop: 12, growSteps: 400, jitter: 0, saturation: 12, shellJitter: 0.5,
+          points: 8192, pruneRadius: 0.30, keepFloor: 0.05, pruneSteps: 600,
+          sigma: 0.05, fraction: 0.05, population: 20, lr: 2.0, esSteps: 100,
+          result: null, yaw: 0.6, pitch: 0.35,
+          // Drawing only: changing these redraws, it never re-runs.
+          dot: 2.5, threshold: 0.5 },
     // The ablation experiment: two class heatmaps, their difference, and the
     // object re-segmented without the points at the top of it.
     abl: {
@@ -621,6 +630,7 @@ export function createSegmentation({
 
     renderSaliency(host);
     renderAblation(host);
+    renderFeatureViz(host);
   }
 
   const openBlocks = new Set();
@@ -897,6 +907,333 @@ export function createSegmentation({
           : `Still ${nameOf(r.after.label)} after removing ${fmtInt(r.removedCount)} points.`));
     }
     return wrap;
+  }
+
+  /**
+   * Feature visualisation: what the model wants a class to look like.
+   *
+   * Unlike everything else in this tab there is no scene and no object -- the
+   * service starts from noise and optimises a cloud to maximise one logit.
+   */
+  /**
+   * The ways of building a maximal cloud, and what each one is worth.
+   *
+   * Only the first two get anywhere; the rest are kept because the comparison
+   * is the point, and because a method that fails tells you what the model
+   * actually reads. Numbers are mean `chair` logit on LitePT/ScanNet, against a
+   * real ScanNet chair at +4.8 to +5.8.
+   */
+  const FV_MODES = {
+    occupancy: "occupancy on a lattice (gradient)",
+    grow: "grow from seeds (no gradient)",
+    plane: "grow on a surface (no gradient)",
+    shell: "grow a hollow shell (no gradient)",
+    prune: "carve a dense cube (no gradient)",
+    search: "hill climb on positions (no gradient)",
+    es: "evolution strategy (no gradient)",
+  };
+
+  const FV_NOTES = {
+    occupancy:
+      "Points sit one per voxel of a fixed cube; a learnable occupancy and their colours "
+      + "are optimised by gradient. Positions never move — the backbone reads them only "
+      + "through an integer voxel index. Reaches about +3.1.",
+    grow:
+      "Starts from a few points and adds neighbours of what is already there, keeping an "
+      + "addition when it raises the logit. Locality is the whole trick: proposing points "
+      + "anywhere instead ends at −6.8 against +3.0 here. Population > 1 makes it a "
+      + "(1, λ) evolution strategy: that many different sets of new points per round, best "
+      + "one kept. Seeds start in one cluster, so the cloud grows as a single body. "
+      + "Reaches +4.9, which is a real ScanNet chair.",
+    plane:
+      "The same growth, but each individual carries a candidate surface normal and "
+      + "proposes its points in that plane, letting only a little of the direction out of "
+      + "it. The winner's normal passes to the next round, tilted. Plain growth draws "
+      + "directions over the whole sphere, so it builds blobs and never flat surfaces; "
+      + "this makes a plane reachable. Raise the out-of-plane share to go back to a solid.",
+    shell:
+      "The same, with the plane made local — which is what a scanned object is. A real "
+      + "ScanNet chair at the model's 0.02 m has 12.5 neighbours within two voxels, what a "
+      + "flat surface on that grid gives; a grown blob has 6.9, half-empty and "
+      + "three-dimensional. So points are added only at the frontier, in their parent's own "
+      + "tangent plane, one spacing away, and thrown away where the neighbourhood is already "
+      + "full. The parent's normal goes into the point's normal feature, so geometry and "
+      + "features agree for once. Keep some out-of-plane share: at 0 the tangent plane is "
+      + "self-reinforcing, the sheet can never fold, and a perfectly flat patch is a wall "
+      + "(−1.7). At 0.5 it reaches the real chair's neighbour count — but by then it is as "
+      + "thick as a blob, and the logit is plain growth again.",
+    prune:
+      "Carves neighbourhoods out of the boundary of a dense noise cube. Works only once "
+      + "most of the cube is gone, and tops out around −0.6: deleting cannot fix a local "
+      + "neighbourhood, only remove it.",
+    search:
+      "A (1+1) hill climb jittering positions and colours. Stalls near −4.8: a few thousand "
+      + "forward passes is nothing against ~37k free parameters.",
+    es:
+      "Antithetic NES over positions and colours. Never improved at this budget — the step "
+      + "either falls below one voxel and changes nothing, or blows the cloud apart.",
+  };
+
+  const FV_SLIDERS = {
+    // Side, not a point count: the lattice is side³, and asking for a count only
+    // to round it to the nearest cube was a way to be surprised.
+    occupancy: [["side", "Lattice side", 8, 64, 2],
+                ["steps", "Optimiser steps", 50, 1500, 50],
+                // Without pressure to switch voxels off, every occupancy
+                // saturates at 1 and the "shape" is the whole cube.
+                ["sparsity", "Sparsity", 0, 3, 0.1]],
+    grow: [["seeds", "Seed points", 2, 64, 1],
+           ["add", "Added per round", 1, 16, 1],
+           ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+           ["growPop", "Population", 1, 32, 1],
+           ["growSteps", "Rounds", 100, 3000, 100]],
+    plane: [["seeds", "Seed points", 2, 64, 1],
+            ["add", "Added per round", 1, 16, 1],
+            ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+            ["growPop", "Population", 1, 32, 1],
+            ["jitter", "Out-of-plane share", 0, 1, 0.05],
+            ["growSteps", "Rounds", 100, 3000, 100]],
+    shell: [["seeds", "Seed points", 2, 64, 1],
+            ["add", "Added per round", 1, 16, 1],
+            ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+            ["growPop", "Population", 1, 32, 1],
+            ["saturation", "Neighbours when full", 4, 24, 1],
+            ["shellJitter", "Out-of-plane share", 0, 1, 0.05],
+            ["growSteps", "Rounds", 100, 3000, 100]],
+    prune: [["points", "Starting points", 2048, 32768, 1024],
+            ["pruneRadius", "Bite radius (m)", 0.05, 0.5, 0.01],
+            ["keepFloor", "Keep at least", 0.01, 0.5, 0.01],
+            ["pruneSteps", "Rounds", 100, 2000, 100]],
+    search: [["points", "Points", 1024, 16384, 1024],
+             ["steps", "Rounds", 100, 2000, 100],
+             ["sigma", "Jitter (m)", 0.01, 0.3, 0.01],
+             ["fraction", "Fraction moved", 0.01, 1, 0.01]],
+    es: [["points", "Points", 1024, 16384, 1024],
+         ["esSteps", "Rounds", 50, 500, 50],
+         ["sigma", "Probe sigma (m)", 0.01, 0.3, 0.01],
+         ["population", "Population", 4, 64, 2],
+         ["lr", "Step", 0.1, 20, 0.1]],
+  };
+
+  /** What each mode sends; the service defaults the rest. */
+  function fvPayload(fv) {
+    const base = { classValue: fv.classValue, mode: fv.mode };
+    if (fv.mode === "grow" || fv.mode === "plane" || fv.mode === "shell") {
+      return { ...base, seeds: fv.seeds, add: fv.add, radius: fv.radius,
+               population: fv.growPop, saturation: fv.saturation, steps: fv.growSteps,
+               jitter: fv.mode === "shell" ? fv.shellJitter : fv.jitter };
+    }
+    if (fv.mode === "prune") {
+      return { ...base, points: fv.points, radius: fv.pruneRadius,
+               keepFloor: fv.keepFloor, steps: fv.pruneSteps };
+    }
+    if (fv.mode === "search") {
+      return { ...base, points: fv.points, steps: fv.steps,
+               sigma: fv.sigma, fraction: fv.fraction };
+    }
+    if (fv.mode === "es") {
+      return { ...base, points: fv.points, steps: fv.esSteps,
+               sigma: fv.sigma, population: fv.population, lr: fv.lr };
+    }
+    return { ...base, points: fv.side ** 3, steps: fv.steps, sparsity: fv.sparsity };
+  }
+
+  function renderFeatureViz(host) {
+    const fv = state.fv;
+    const classes = classChoices(getSceneInfo());
+
+    const block = el("div", "seg-block");
+    block.appendChild(el("div", "seg-head-plain", "Feature visualisation"));
+    block.appendChild(el("div", "lib-meta",
+      "Build a cloud that maximises one class's logit. Nothing from the scene is used."));
+
+    if (!classes?.length) {
+      block.appendChild(el("div", "lib-meta", "No class names yet — load a model or a scene."));
+      host.appendChild(block);
+      return;
+    }
+    if (fv.classValue == null) fv.classValue = defaultClass(classes);
+
+    const ctl = el("div", "ctl");
+    const lab = el("label");
+    lab.appendChild(el("span", null, "Class to maximise"));
+    ctl.appendChild(lab);
+    const sel = el("select");
+    for (const c of classes) {
+      const o = el("option", null, c.name);
+      o.value = String(c.value);
+      if (c.value === fv.classValue) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", () => { fv.classValue = Number(sel.value); });
+    ctl.appendChild(sel);
+    block.appendChild(ctl);
+
+    const modeCtl = el("div", "ctl");
+    const modeLab = el("label");
+    modeLab.appendChild(el("span", null, "Method"));
+    modeCtl.appendChild(modeLab);
+    const modeSel = el("select");
+    for (const [key, text] of Object.entries(FV_MODES)) {
+      const o = el("option", null, text);
+      o.value = key;
+      if (key === fv.mode) o.selected = true;
+      modeSel.appendChild(o);
+    }
+    modeSel.addEventListener("change", () => { fv.mode = modeSel.value; render(); });
+    modeCtl.appendChild(modeSel);
+    modeCtl.appendChild(el("div", "lib-meta", FV_NOTES[fv.mode]));
+    block.appendChild(modeCtl);
+
+    for (const [key, label, min, max, step] of FV_SLIDERS[fv.mode]) {
+      const c = el("div", "ctl");
+      const l = el("label");
+      l.appendChild(el("span", null, label));
+      l.appendChild(el("span", "val", String(fv[key])));
+      c.appendChild(l);
+      const input = el("input");
+      input.type = "range";
+      input.min = String(min); input.max = String(max); input.step = String(step);
+      input.value = String(fv[key]);
+      input.addEventListener("input", () => {
+        fv[key] = Number(input.value);
+        l.querySelector(".val").textContent = key === "side"
+          ? `${fv.side}³ = ${fmtInt(fv.side ** 3)}` : String(fv[key]);
+      });
+      c.appendChild(input);
+      if (key === "side") l.querySelector(".val").textContent = `${fv.side}³ = ${fmtInt(fv.side ** 3)}`;
+      block.appendChild(c);
+    }
+
+    const run = el("button", "btn", "Visualise");
+    run.style.marginTop = "8px";
+    run.disabled = fv.running || state.running || state.cp.running
+      || state.sal.running || state.abl.running;
+    run.addEventListener("click", () => runFeatureViz());
+    block.appendChild(run);
+    if (fv.status) block.appendChild(el("div", "seg-status", fv.status));
+
+    if (fv.result) {
+      const r = fv.result;
+      const name = classes.find((c) => c.value === r.classValue)?.name ?? `class ${r.classValue}`;
+      // Only the lattice mode has voxels and a spacing to report.
+      const lattice = r.mode === "occupancy" || !r.mode;
+      const wrap = el("div", "abl-result");
+      const cap = el("div", "abl-frame-title");
+      cap.appendChild(el("span", null, `maximal ${name}`));
+      cap.appendChild(el("span", "abl-frame-note",
+        `${fmtInt(r.occupied)} ${lattice ? "voxels" : "points"}`));
+      wrap.appendChild(cap);
+
+      const canvas = el("canvas");
+      canvas.width = 300; canvas.height = 240;
+      canvas.style.width = "100%";
+      wrap.appendChild(canvas);
+      const occ = r.cloud.occupancy ?? [];
+      const shown = () => occ.filter((v) => v > fv.threshold).length;
+      const redraw = () => drawPointView(canvas, {
+        xyz: r.cloud.xyz, values: null, rgb: r.cloud.rgb,
+        skip: occ.map((v) => (v > fv.threshold ? 0 : 1)),
+        yaw: fv.yaw, pitch: fv.pitch, size: fv.dot,
+      });
+      orbitable(canvas, () => ({ yaw: fv.yaw, pitch: fv.pitch }), (next) => {
+        fv.yaw = next.yaw; fv.pitch = next.pitch; redraw();
+      });
+      requestAnimationFrame(redraw);
+
+      // Drawing knobs: both only redraw, so they are free to move.
+      const caption = el("div", "lib-meta");
+      const recount = () => {
+        caption.textContent = `Logit ${r.start?.toFixed(2)} → ${r.end?.toFixed(2)}. `
+          + (lattice
+              ? `${fmtInt(shown())} of ${fmtInt(r.points)} voxels shown on a ${r.side}³ `
+                + `lattice at ${r.spacing?.toFixed(3)} m. `
+              : `${fmtInt(shown())} points. `)
+          + (r.dims
+              ? `Size ${r.dims.map((v) => v.toFixed(2)).join(" × ")} m`
+                + (r.minSpacing ? `, spaced ${r.minSpacing} m apart. ` : ". ")
+              : "")
+          + "Drag to orbit.";
+      };
+      recount();
+      wrap.appendChild(caption);
+
+      // The cut only means something where occupancy is a continuous quantity;
+      // the search modes hand back a cloud that simply is what it is.
+      const cuttable = lattice || r.mode === "prune";
+      for (const [key, label, min, max, step, fmt] of [
+        ...(cuttable ? [["threshold", "Occupancy cut", 0, 1, 0.02, (v) => v.toFixed(2)]] : []),
+        ["dot", "Point size", 1, 8, 0.5, (v) => `${v} px`],
+      ]) {
+        const c = el("div", "ctl");
+        const l = el("label");
+        l.appendChild(el("span", null, label));
+        l.appendChild(el("span", "val", fmt(fv[key])));
+        c.appendChild(l);
+        const input = el("input");
+        input.type = "range";
+        input.min = String(min); input.max = String(max); input.step = String(step);
+        input.value = String(fv[key]);
+        input.addEventListener("input", () => {
+          fv[key] = Number(input.value);
+          l.querySelector(".val").textContent = fmt(fv[key]);
+          recount();
+          redraw();
+        });
+        c.appendChild(input);
+        wrap.appendChild(c);
+      }
+      if (lattice && r.occupied === r.points) {
+        wrap.appendChild(el("div", "abl-verdict",
+          "Every voxel stayed on at the default cut, so the shape is just the cube — "
+          + "raise Sparsity and run again, or move the cut."));
+      } else if (lattice && r.occupied === 0) {
+        wrap.appendChild(el("div", "abl-verdict",
+          "Every voxel was switched off — lower Sparsity."));
+      }
+      block.appendChild(wrap);
+    }
+    host.appendChild(block);
+    collapsible(block);
+  }
+
+  async function runFeatureViz() {
+    const fv = state.fv;
+    if (!/^https?:\/\//i.test(state.endpoint)) { toast("Set an http(s) endpoint first", true); return; }
+    onHoverEnd?.();
+    fv.running = true;
+    fv.status = "Starting…";
+    render();
+    try {
+      const { jobId } = await fetchJson("/api/inference/featureviz", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          endpoint: state.endpoint, ...fvPayload(fv),
+        }),
+      });
+      const result = await new Promise((resolve, reject) => {
+        const es = new EventSource(`/api/jobs/${jobId}/events`);
+        es.onmessage = (event) => {
+          const msg = JSON.parse(event.data);
+          fv.status = msg.message ?? "Working…";
+          const box = [...document.querySelectorAll("#segmentation-body .seg-status")].pop();
+          if (box) box.textContent = fv.status;
+          if (msg.state === "done") { es.close(); resolve(msg.scene); }
+          else if (msg.state === "error") { es.close(); reject(new Error(msg.error)); }
+        };
+        es.onerror = () => { es.close(); reject(new Error("lost contact with the job")); };
+      });
+      fv.running = false;
+      fv.status = "";
+      fv.result = result;
+      render();
+    } catch (err) {
+      fv.running = false;
+      fv.status = "";
+      toast(`Feature visualisation failed: ${err.message}`, true);
+      render();
+    }
   }
 
   async function runAblation() {

@@ -18,6 +18,7 @@
  *   /api/scenes/:id/saliency  ask the service for a per-point scalar about one
  *                           object and add it to the scene as an attribute
  *   /api/inference/models   GET the service's model catalogue, POST to switch
+ *   /api/inference/featureviz  optimise a cloud from noise to maximise a logit
  *   DELETE /api/scenes/:id/attributes  drop analysis fields (saliency,
  *                           prediction) and rebuild the octree without them
  *   /api/scenes/:id/ablation  two class heatmaps for one object, their
@@ -534,6 +535,39 @@ function handle(req, res) {
         .then((doc) => sendJson(res, 200, doc))
         .catch((err) => sendError(res, 502, err.message));
     }
+  }
+
+  // Activation maximisation. No scene is involved, but it is a long GPU job, so
+  // it rides the same worker + SSE machinery as the rest.
+  if (path === "/api/inference/featureviz" && req.method === "POST") {
+    return readJsonBody(req).then((body) => {
+      const endpoint = String(body.endpoint ?? "").trim();
+      if (!/^https?:\/\//i.test(endpoint)) {
+        return sendError(res, 400, "endpoint must be an http(s) URL");
+      }
+      const classValue = Number(body.classValue);
+      if (!Number.isFinite(classValue)) return sendError(res, 400, "classValue is required");
+
+      const job = startJob("feature-viz", "./workers/featureviz.mjs", {
+        endpoint, classValue,
+        points: Math.max(64, Math.min(Number(body.points) || 4096, 100000)),
+        steps: Math.max(1, Math.min(Number(body.steps) || 300, 5000)),
+        lr: Number(body.lr) || 0.05,
+        sparsity: Number.isFinite(Number(body.sparsity)) ? Number(body.sparsity) : 0.5,
+        mode: ["search", "es", "prune", "grow", "plane", "shell"].includes(body.mode) ? body.mode : "occupancy",
+        seeds: Math.max(1, Number(body.seeds) || 10),
+        jitter: Number.isFinite(Number(body.jitter)) ? Number(body.jitter) : 0,
+        saturation: Math.max(4, Math.min(Number(body.saturation) || 12, 40)),
+        add: Math.max(1, Number(body.add) || 4),
+        radius: Number(body.radius) || 0.08,
+        keep_floor: Number(body.keepFloor) || 0.1,
+        population: Math.max(2, Math.min(Number(body.population) || 20, 64)),
+        sigma: Number(body.sigma) || 0.05,
+        fraction: Number(body.fraction) || 0.05,
+        seed: Number(body.seed) || 0,
+      });
+      sendJson(res, 202, { jobId: job.id });
+    }).catch((err) => sendError(res, 400, err.message));
   }
 
   // Take analysis fields back off a scene: one, several, or all of them.
