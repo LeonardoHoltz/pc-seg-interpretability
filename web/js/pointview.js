@@ -45,18 +45,19 @@ export const rampCss = (steps = 9) => {
  * Draws one frame.
  *
  * @param xyz     flat [x,y,z, …] in scene coordinates
- * @param values  one signed number per point
+ * @param values  one signed number per point, or null when `rgb` is given
+ * @param rgb     flat [r,g,b, …] 0..255 per point; paints those instead of the ramp
  * @param skip    optional 0/1 per point; 1 is left out entirely, which is how a
  *                removed point is shown — absence, not a colour, so it reads
  *                without relying on hue
  * @param scale   the magnitude that maps to a pole; shared across frames so the
  *                three are directly comparable
  */
-export function drawPointView(canvas, { xyz, values, skip = null, yaw = 0.6, pitch = 0.35, scale = 1 }) {
+export function drawPointView(canvas, { xyz, values, rgb = null, skip = null, yaw = 0.6, pitch = 0.35, scale = 1, size = null }) {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  const n = values?.length ?? 0;
+  const n = values?.length ?? (rgb ? rgb.length / 3 : 0);
   if (!n) return;
 
   // Centre on the object, not the scene.
@@ -99,11 +100,14 @@ export function drawPointView(canvas, { xyz, values, skip = null, yaw = 0.6, pit
     .filter((i) => !skip || !skip[i])
     .sort((a, b) => d[b] - d[a]);
 
-  const size = Math.max(1.5, Math.min(3, fit * 0.02));
+  const dot = size ?? Math.max(1.5, Math.min(3, fit * 0.02));
   for (const i of order) {
-    const [r, g, b] = divergingColor(values[i] / (scale || 1));
+    // A cloud with its own colours paints them; otherwise the signed ramp.
+    const [r, g, b] = rgb
+      ? [rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]
+      : divergingColor(values[i] / (scale || 1));
     ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(offU + u[i] * fit - size / 2, offV - v[i] * fit - size / 2, size, size);
+    ctx.fillRect(offU + u[i] * fit - dot / 2, offV - v[i] * fit - dot / 2, dot, dot);
   }
 }
 

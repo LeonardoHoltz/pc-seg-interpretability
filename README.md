@@ -31,6 +31,7 @@ For how the code is organised and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
   - [Interpretability: ceteris paribus](#interpretability-ceteris-paribus)
   - [Interpretability: ablation (A minus B)](#interpretability-ablation-a-minus-b)
   - [Interpretability: saliency](#interpretability-saliency)
+  - [Interpretability: feature visualisation](#interpretability-feature-visualisation)
 - [Commands](#commands)
 - [Input formats](#input-formats)
 - [How the conversion works](#how-the-conversion-works)
@@ -1051,6 +1052,126 @@ Attribution defaults to `both` (geometry and features) for this experiment rathe
 server's `--saliency-input`: removing a point takes away its position as well as its colour,
 and a colour-only ranking measurably did not rank — it was the first version of the table
 above, and the control beat it.
+
+### Interpretability: feature visualisation
+
+What does a class look like to the model? **Visualise** optimises a cloud with Adam to
+maximise one class's mean logit — activation maximisation, with no scene involved at all.
+Pick a class, a lattice size, a number of steps and a sparsity; the result is a cloud you
+can orbit, and the logit before and after. It is the one request that sends no points: the
+service builds the input itself, so the payload is a header and nothing else.
+
+**Geometry is optimised as occupancy, not by moving points.** Moving them cannot work here:
+the backbone turns coordinates into `grid_coord`, then an integer z-order code, then an
+`argsort` — a permutation, which has no derivative with respect to position. So the points
+sit one per voxel of a fixed cube and each carries a learnable occupancy in 0..1 that scales
+its features; shape means which voxels carry weight, and that is differentiable. **Sparsity**
+is the pressure to switch voxels off — at zero every occupancy saturates and the "shape" is
+the whole cube.
+
+**Every mode is selectable in the UI from the *Method* box.** Two of the gradient-free
+ones do not work; they are kept because the negative result is the useful part. Measured on
+LitePT/ScanNet, maximising `chair` from a noise cloud, against a **real** ScanNet chair at
++4.8 … +5.8 mean logit per instance:
+
+| mode | what it does | logit |
+| --- | --- | --- |
+| (default, gradient) | occupancy + colours on a lattice | −3.1 → **+3.1** |
+| `grow` | add 3–5 points beside existing ones, from 10 seeds | −7.54 → **+2.99** |
+| `plane` | the same, but each individual proposes in its own plane | −5.11 → **+4.96** |
+| `shell` | the same, plane made local, interior forbidden | −6.12 → **+4.7 … +6.6** |
+| `prune` | carve neighbourhoods out of a dense cube's boundary | −5.30 → **−0.64** |
+| `search` | (1+1) hill climb on positions and colours | −5.04 → −4.78 |
+| `es` | antithetic NES on positions and colours | never improved |
+
+Moving points fails on dimensionality: 4096 points is ~37k free parameters, and a few
+thousand forward passes is nowhere near what a zeroth-order method needs.
+
+**`grow` is the one that works.** Start from ten points and repeatedly propose three to
+five new ones *in a ball around a point that is already there*, keeping them if the logit
+improved. It reaches +2.99 with 350 points — level with the gradient route, from forward
+passes alone, in 8 seconds.
+
+Locality is the whole of it, and the control says so: widen the proposal radius to cover
+the entire cube, so the new points are no longer neighbours, and the same search ends at
+−6.79. A ~9.8 logit gap between "add beside" and "add anywhere". The radius matters in the
+same direction as for carving — 0.05 m reaches +1.15, 0.10 m reaches +2.99 — and growing
+past a few hundred points stops helping (0.20 m, 1,210 points, +2.66).
+
+**`plane` is `grow` with an oriented proposal.** Plain growth draws its directions over
+the whole sphere, which builds blobs: a run of coplanar additions is astronomically
+unlikely, so flat surfaces never appear. In `plane` each individual of the population
+carries a candidate surface normal, proposes its points in the plane orthogonal to it, and
+lets only *out-of-plane share* of the direction back out of that plane; the winner's normal
+goes into the next round with a small tilt. Setting the share to 1 recovers ordinary
+growth.
+
+It does come out flat. At 400 rounds, population 12, 0.02 m spacing, the ratio of the
+smallest to the largest principal variance is **0.058** for `plane` against **0.366** for
+`grow` — 32 x 22 x 10 cm versus a 15 cm ball — and the logit is no worse (+4.96 against
++4.72). The residual thickness is the plane drifting as the winner's normal tilts from
+round to round, so the result is a gently curved sheet rather than a perfect one. Letting
+any real amount out of the plane undoes it: 0.1 already measures 0.353, which is `grow`.
+
+**`shell` builds a hollow surface, and it buys nothing.** Real objects in these datasets
+are scans: shells, not solids. Voxelised at the model's 0.02 m, a real ScanNet chair has
+**12.5** neighbours within two voxels — what a flat surface sampled on that grid gives,
+π·2² ≈ 12.6 — with a local thickness (λ₃/Σλ) of 0.02…0.11. A cloud from `grow` has **6.9**
+neighbours at thickness 0.19: half-empty *and* three-dimensional. So `shell` adds points
+only at the frontier of the sheet, in the parent's own tangent plane (PCA of its
+neighbours), exactly one spacing away, and refuses a candidate landing where *neighbours
+when full* points already sit. The parent's tangent normal is written into the point's
+`normal` feature, the one place in the whole method where geometry and features agree.
+
+It does what it says and the logit does not care:
+
+| | neighbours | thickness | logit |
+| --- | --- | --- | --- |
+| real chair | 12.5 | 0.024 | +4.8 … +5.8 |
+| `shell`, out-of-plane 0 | 6.6 | **0.000** | **−1.72** |
+| `shell`, out-of-plane 0.25 | 10.3 | 0.124 | +2.47 |
+| `shell`, out-of-plane 0.5 | 12.1 | 0.176 | +4.7 … +6.6 |
+| `grow` | 7.6 | 0.191 | +4.8 … +5.1 |
+
+Two things to read there. With no out-of-plane share the sheet is a *perfect* plane —
+thickness 0.000 — because the PCA normal is self-reinforcing: once flat, the tangent plane
+never tilts and the surface can never fold. A flat patch is a wall, and it scores −1.72.
+Letting enough of the direction out of the plane to fold it (0.5) reaches the real chair's
+neighbour count, the statistic this mode was built to hit, but by then the thickness is
+back in blob territory. Density and hollowness cannot both be had this way.
+
+And across seeds the logit is `grow` again: +6.61 / +4.92 / +4.69 against grow's +4.83 /
++5.09 and plane's +5.28, where the +6.61 run simply grew 334 points to the others' ~145.
+A control explains why there was little to win. Take a real chair and fill its interior
+solid, keeping the shape: #4 goes +4.88 → +3.77, #5 goes +4.44 → +3.07. **Being hollow is
+worth about 1.2 logit**, and constraining the search to guarantee it costs about as much
+as it pays.
+
+Why building beats carving: growth only ever creates neighbourhoods that the previous
+step already approved, so structure accumulates. Carving starts from noise whose local
+neighbourhoods are all wrong and can only delete, never fix them.
+
+**`prune` does something, but less.** It deletes *regions*, not points: pick a point
+on the outside of a dense cube, remove everything within a radius of it, keep the cut if
+the logit improved — carving a stone rather than sieving sand. Deleting scattered points
+buys nothing (an earlier version cut the 10% lowest-scoring points for +0.03), because a
+per-point model reads each voxel's neighbourhood and scattering holes leaves those
+neighbourhoods unchanged. Removing a region changes them, and leaves faces and edges, which
+is what a surface scan is.
+
+The bite has to be big: radius 0.05 m moved nothing, 0.10 m reached −4.96, 0.30 m reached
+−0.64 with 281 of 16,384 points left. And it beats its controls at the small end — a random
+subset of 830 points of the same cube scores −4.04 and a compact ball of 830 scores −4.19,
+against −1.89 carved. At 5,429 points it is the other way round (carved −3.85, randomly
+thinned −2.68), so most of the early gain is just "a sparser cloud scores better"; the
+shape only starts paying once most of the stone is gone. Even so, −0.64 is a long way from
+the gradient route's +3.1 and from a real chair's +4.8.
+
+Two things to read it correctly. A voxel at occupancy 0 is not quite an empty voxel: it is
+still in the sequence the attention runs over, just with null features. And the result of a
+*segmentation* model is a texture, not an object — per-point supervision gives each point a
+logit that depends on its own neighbourhood, so maximising the mean yields locally
+class-like material spread through the cube rather than a silhouette.
 
 ### Interpretability: saliency
 
