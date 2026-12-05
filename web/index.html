@@ -26,6 +26,16 @@
       <button data-tab="interpretability" role="tab"
               title="Probe the model around objects in this scene">Interpretability</button>
     </nav>
+    <!-- Where inference runs and which model: every result depends on both, so
+         they stay in view from every tab. The input is static so a re-render
+         never eats what is being typed into it. -->
+    <div id="service-bar">
+      <label class="bar-label" for="endpoint-input">Endpoint</label>
+      <input id="endpoint-input" class="text-input" type="text" spellcheck="false"
+             placeholder="http://host:port/"
+             title="The inference service: the server posts the points there and waits for the labels">
+      <div id="model-bar"></div>
+    </div>
   </header>
 
   <!-- ------------------------------------------------ scenes ----------- -->
@@ -35,6 +45,9 @@
       <div class="tab-hint">Mapped scenes &mdash; nothing is loaded until you pick one</div>
       <div class="search-wrap">
         <input id="scene-search" type="text" placeholder="Filter scenes, folders or fields…" spellcheck="false">
+        <label class="check-row" title="Only scenes already converted into the cache">
+          <input id="scene-converted-only" type="checkbox"> Converted only
+        </label>
       </div>
       <div class="panel-body" id="scene-list"></div>
     </div>

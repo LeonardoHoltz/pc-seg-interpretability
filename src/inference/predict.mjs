@@ -15,7 +15,7 @@ import { readSceneForInference, sceneArrays, withheldFields } from "./payload.mj
 import { rewriteSceneWithAttributes } from "../scene/attributes.mjs";
 import { encodeArrays, decodeArrays } from "./npbuffer.mjs";
 import { classColor, UNLABELED_COLOR, UNLABELED_NAMES } from "../scene/palette.mjs";
-import { cacheDirFor } from "../scene/registry.mjs";
+import { cacheDirFor, readSidecar } from "../scene/registry.mjs";
 import { config } from "../config.mjs";
 
 /** Name of the attribute the returned labels are written into. */
@@ -50,7 +50,34 @@ export function previewPayload(sceneId, options = {}) {
   };
 }
 
-function buildClassTable(values, names) {
+/**
+ * Class name -> colour as the ground truth already shows it, so "chair" looks
+ * the same predicted as labelled. The scene's own class tables come first (the
+ * class field before the rest), then the dataset's full label spaces from
+ * classes.json, which cover classes this scene happens not to contain.
+ * Keyed by name, not id, so a model with another label space still matches
+ * wherever the words agree.
+ */
+export function knownClassColors(scene, sceneId) {
+  const known = new Map();
+  const put = (name, color) => {
+    const key = String(name ?? "").toLowerCase();
+    if (key && Array.isArray(color) && !known.has(key)) known.set(key, color);
+  };
+  const primary = scene.classification?.source;
+  const attrs = [...(scene.attributes ?? [])]
+    .filter((a) => a.name !== PREDICTION_ATTRIBUTE && Array.isArray(a.classes))
+    .sort((a, b) => (b.source === primary) - (a.source === primary));
+  for (const a of attrs) for (const c of a.classes) put(c.name, c.color);
+  let sidecar = null;
+  try { sidecar = scene.source ? readSidecar(scene.source, sceneId) : null; } catch { /* none */ }
+  const fields = Object.entries(sidecar?.fields ?? {})
+    .sort(([a], [b]) => (b === primary) - (a === primary));
+  for (const [, f] of fields) for (const c of Object.values(f.classes ?? {})) put(c?.name, c?.color);
+  return known;
+}
+
+export function buildClassTable(values, names, known = new Map()) {
   const counts = new Map();
   for (let i = 0; i < values.length; i++) {
     const v = Number(values[i]);
@@ -59,9 +86,12 @@ function buildClassTable(values, names) {
   return [...counts.keys()].sort((a, b) => a - b).map((value, index) => {
     const name = names?.[value] ?? names?.[String(value)] ?? `class ${value}`;
     const unlabeled = UNLABELED_NAMES.has(String(name).toLowerCase());
+    // Unknown to the dataset: keyed by the id, not the position in this table,
+    // so the same class gets the same colour in every scene and every run.
     return {
       value, index, name,
-      color: unlabeled ? UNLABELED_COLOR : classColor(index),
+      color: known.get(String(name).toLowerCase())
+        ?? (unlabeled ? UNLABELED_COLOR : classColor(Math.max(0, value))),
       count: counts.get(value),
     };
   });
@@ -130,7 +160,7 @@ export async function runSegmentation(sceneId, endpoint, options = {}) {
   // ---- fold the labels back in as new attributes ------------------------
   onProgress({ phase: "building", progress: 0.7, message: "Rebuilding the octree" });
 
-  const classes = buildClassTable(labels, classNames);
+  const classes = buildClassTable(labels, classNames, knownClassColors(scene, sceneId));
   const predicted = new Float64Array(numPoints);
   for (let i = 0; i < numPoints; i++) predicted[i] = Number(labels[i]);
 

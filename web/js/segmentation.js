@@ -65,6 +65,20 @@ export function createSegmentation({
 
   const api = { state };
 
+  // The endpoint field lives in the app bar, so it is wired once, not per render.
+  const endpointInput = $("#endpoint-input");
+  if (endpointInput) {
+    endpointInput.value = state.endpoint;
+    endpointInput.addEventListener("change", () => {
+      state.endpoint = endpointInput.value.trim();
+      try { localStorage.setItem(ENDPOINT_KEY, state.endpoint); } catch { /* ignore */ }
+      // Marked as asking straight away; loadModels clears it either way.
+      state.models = { list: null, active: null, classNames: null, switching: true, error: null };
+      render();
+      loadModels();
+    });
+  }
+
   // The default endpoint lives in config/app.json, not here, so the deployment
   // decides where the service is. A value the user typed is theirs and always
   // wins; this only fills an empty field, and re-renders if the tab is already
@@ -72,12 +86,16 @@ export function createSegmentation({
   fetchJson("/api/config").then((cfg) => {
     if (!state.endpoint && cfg?.inference?.endpoint) {
       state.endpoint = cfg.inference.endpoint;
+      if (endpointInput) endpointInput.value = state.endpoint;
       if ($("#segmentation-body")?.childElementCount) render();
     }
-  }).catch(() => { /* the field is editable; a default is a convenience */ });
+  }).catch(() => { /* the field is editable; a default is a convenience */ })
+    // The model picker lives in the app bar, so ask for the catalogue up front.
+    .finally(() => { if (state.models.list === null) loadModels(); });
 
   // ---------------------------------------------------------------- render
   function render() {
+    renderModels();
     const host = $("#segmentation-body");
     if (!host) return;
     onHoverEnd?.();
@@ -90,29 +108,6 @@ export function createSegmentation({
       return;
     }
 
-    // --- endpoint ---
-    const epCtl = el("div", "ctl");
-    const epLabel = el("label");
-    epLabel.appendChild(el("span", null, "Inference endpoint"));
-    epCtl.appendChild(epLabel);
-    const ep = el("input");
-    ep.type = "text";
-    ep.className = "text-input";
-    ep.placeholder = "http://host:port/segment";
-    ep.value = state.endpoint;
-    ep.spellcheck = false;
-    ep.addEventListener("change", () => {
-      state.endpoint = ep.value.trim();
-      try { localStorage.setItem(ENDPOINT_KEY, state.endpoint); } catch { /* ignore */ }
-      state.models = { list: null, active: null, classNames: null, switching: false, error: null };
-      loadModels();
-    });
-    epCtl.appendChild(ep);
-    host.appendChild(epCtl);
-    host.appendChild(el("div", "lib-meta",
-      "The server posts the points there and waits for the labels."));
-
-    renderModels(host);
 
     // --- what will be sent ---
     const head = el("div", "seg-head");
@@ -250,17 +245,22 @@ export function createSegmentation({
   api.renderInterpretability = renderInterpretability;
 
   // ------------------------------------------------- ceteris paribus panel
-  const axisLabel = (axis) => axis === "z" ? "Z height" : `${axis.toUpperCase()} position`;
+  const axisLabel = (axis) => axis.startsWith("r") ? `${axis.at(-1).toUpperCase()} rotation`
+    : axis === "z" ? "Z height" : `${axis.toUpperCase()} position`;
+  // Translations sweep metres, rotations degrees.
+  const axisUnit = (axis) => (axis?.startsWith("r") ? "°" : "m");
   const sweepCoordinate = (step) => step.coordinate ?? step.height;
 
   function previewStep(result, step) {
     if (result.scene !== getSceneInfo()?.id) return;
     onHoverStep?.({
       instanceId: result.instanceId, translation: step.translation, height: step.height,
+      rotation: step.rotation,
     });
   }
 
   function sweepRange(info, axis) {
+    if (axis.startsWith("r")) return state.cp.ranges[axis] ??= { min: -180, max: 180 };
     const a = ["x", "y", "z"].indexOf(axis);
     return state.cp.ranges[axis] ??= {
       min: info?.tightBoundingBox?.min[a] ?? 0,
@@ -279,6 +279,7 @@ export function createSegmentation({
   function drawChart(host, result) {
     const steps = result.steps;
     const label = axisLabel(result.axis ?? "z");
+    const unit = axisUnit(result.axis);
     const W = Math.max(240, host.clientWidth || 292);
     const H = 190;
     const m = { top: 14, right: 12, bottom: 30, left: 40 };
@@ -327,7 +328,7 @@ export function createSegmentation({
     }
     root.appendChild(svg("text", {
       x: m.left + iw / 2, y: H - 0.5, "text-anchor": "middle", class: "cp-axis",
-    }, `${label} (m)`));
+    }, `${label} (${unit})`));
 
     // baseline
     root.appendChild(svg("line", {
@@ -386,7 +387,7 @@ export function createSegmentation({
       crosshair.setAttribute("x2", px(sweepCoordinate(best)));
       crosshair.setAttribute("opacity", 1);
       tip.style.display = "";
-      tip.textContent = `${label}: ${sweepCoordinate(best).toFixed(2)} m · ${best.value.toFixed(3)}`;
+      tip.textContent = `${label}: ${sweepCoordinate(best).toFixed(2)} ${unit} · ${best.value.toFixed(3)}`;
       const tipWidth = tip.offsetWidth;
       tip.style.left = `${Math.max(0, Math.min((px(sweepCoordinate(best)) / W) * box.width - tipWidth / 2, box.width - tipWidth))}px`;
       tip.style.top = `${(py(best.value) / H) * box.height - 30}px`;
@@ -413,7 +414,7 @@ export function createSegmentation({
   function drawTable(host, result) {
     const table = el("table", "cp-table");
     const head = el("tr");
-    head.appendChild(el("th", null, `${axisLabel(result.axis ?? "z")} (m)`));
+    head.appendChild(el("th", null, `${axisLabel(result.axis ?? "z")} (${axisUnit(result.axis)})`));
     head.appendChild(el("th", null, "mean probability"));
     table.appendChild(head);
     for (const s of result.steps) {
@@ -542,8 +543,8 @@ export function createSegmentation({
     const cpBlock = el("div", "seg-block");
     cpBlock.appendChild(el("div", "seg-head-plain", "Ceteris paribus"));
     cpBlock.appendChild(el("div", "lib-meta",
-      "Move the object along X, Y or Z while holding the other two coordinates " +
-      "and the rest of the scene fixed."));
+      "Move the object along X, Y or Z, or turn it about one of them, while " +
+      "holding everything else in the scene fixed."));
     collapsible(cpBlock);
     host.appendChild(cpBlock);
 
@@ -551,25 +552,31 @@ export function createSegmentation({
     const axisTitle = el("label");
     axisTitle.appendChild(el("span", null, "Sweep axis"));
     axisCtl.appendChild(axisTitle);
-    const axes = el("div", "segmented");
-    for (const axis of ["x", "y", "z"]) {
-      const b = el("button", cp.axis === axis ? "on" : "", axisLabel(axis));
-      b.setAttribute("aria-pressed", String(cp.axis === axis));
-      b.disabled = cp.running;
-      b.addEventListener("click", () => { cp.axis = axis; render(); });
-      axes.appendChild(b);
+    // Two rows: translations, then rotations about the same three axes.
+    for (const row of [["x", "y", "z"], ["rx", "ry", "rz"]]) {
+      const axes = el("div", "segmented");
+      for (const axis of row) {
+        const b = el("button", cp.axis === axis ? "on" : "", axisLabel(axis));
+        b.setAttribute("aria-pressed", String(cp.axis === axis));
+        b.disabled = cp.running;
+        b.addEventListener("click", () => { cp.axis = axis; render(); });
+        axes.appendChild(b);
+      }
+      axisCtl.appendChild(axes);
     }
-    axisCtl.appendChild(axes);
     cpBlock.appendChild(axisCtl);
-    cpBlock.appendChild(el("div", "lib-meta", cp.axis === "z"
-      ? "Absolute height of the object's base in metres; X and Y stay fixed."
-      : `Absolute ${cp.axis.toUpperCase()} coordinate of the object's footprint centre in metres; `
-        + `${cp.axis === "x" ? "Y" : "X"} and Z stay fixed.`));
+    cpBlock.appendChild(el("div", "lib-meta", cp.axis.startsWith("r")
+      ? `Angle in degrees about ${cp.axis.at(-1).toUpperCase()}, through the object's `
+        + "bounding-box centre; its normals turn with it. 0° is the object as scanned."
+      : cp.axis === "z"
+        ? "Absolute height of the object's base in metres; X and Y stay fixed."
+        : `Absolute ${cp.axis.toUpperCase()} coordinate of the object's footprint centre in metres; `
+          + `${cp.axis === "x" ? "Y" : "X"} and Z stay fixed.`));
 
     const range = sweepRange(info, cp.axis);
     const rangeCtl = el("div", "ctl");
     const rangeLabel = el("label");
-    rangeLabel.appendChild(el("span", null, `${axisLabel(cp.axis)} sweep (m)`));
+    rangeLabel.appendChild(el("span", null, `${axisLabel(cp.axis)} sweep (${axisUnit(cp.axis)})`));
     rangeCtl.appendChild(rangeLabel);
     const row = el("div", "xyz cp-range");
     for (const [key, caption] of [["min", "from"], ["max", "to"], ["steps", "steps"]]) {
@@ -577,7 +584,7 @@ export function createSegmentation({
       cell.appendChild(el("span", null, caption));
       const input = el("input");
       input.type = "number";
-      input.step = key === "steps" ? "1" : "0.1";
+      input.step = key === "steps" ? "1" : cp.axis.startsWith("r") ? "15" : "0.1";
       input.disabled = cp.running;
       if (key === "steps") { input.min = "2"; input.max = "256"; }
       input.value = String(key === "steps" ? cp.steps : range[key]);
@@ -625,7 +632,7 @@ export function createSegmentation({
       // Fetch the object's cloud now so the first hover has nothing to wait for.
       onPreload?.({ instanceId: r.instanceId });
       cpBlock.appendChild(el("div", "lib-meta",
-        "Hover a point to see the object at that height, drawn translucent in the scene."));
+        "Hover a point to see the object at that step, drawn translucent in the scene."));
     }
 
     renderSaliency(host);
@@ -1399,16 +1406,51 @@ export function createSegmentation({
    * what index 4 *means* is not in the checkpoint -- so switching here changes
    * the legend, the class pickers and the payload's meaning all at once.
    */
-  function renderModels(host) {
+  function renderModels() {
+    const host = $("#model-bar");
+    if (!host) return;
+    host.innerHTML = "";
     const m = state.models;
     if (!/^https?:\/\//i.test(state.endpoint)) return;   // nothing to ask
 
-    const ctl = el("div", "ctl");
-    const label = el("label");
-    label.appendChild(el("span", null, "Model"));
-    // The catalogue is fetched once when the tab opens, which is the wrong
-    // moment if the service was not up yet -- and it is re-read by the service
-    // on every request, so re-asking also picks up an edited models.json.
+    host.appendChild(el("span", "bar-label", "Model"));
+
+    // A note in place of the picker, with the full reason on hover.
+    const note = (text, title) => {
+      const n = el("span", "model-bar-note", text);
+      n.title = title ?? text;
+      host.appendChild(n);
+    };
+    if (m.list === null) {
+      note(m.switching ? "asking the service…" : "not asked yet");
+    } else if (m.error) {
+      note("service unreachable", `Could not reach the service: ${m.error} — start it and hit re-scan.`);
+    } else if (!m.list.length) {
+      note("no catalogue", "This service was started without a model catalogue, so the "
+        + "model cannot be switched from here.");
+    } else {
+      const sel = el("select");
+      sel.disabled = m.switching || state.running || state.cp.running
+        || state.sal.running || state.abl.running || state.fv.running;
+      for (const entry of m.list) {
+        // Only say "untrained" when the name has not already said it.
+        const bare = !entry.weighted && !/untrained|random/i.test(entry.name);
+        const o = el("option", null, entry.name + (bare ? " (untrained)" : ""));
+        o.value = entry.id;
+        o.selected = entry.id === m.active;
+        sel.appendChild(o);
+      }
+      const chosen = m.list.find((e) => e.id === m.active);
+      sel.title = (chosen?.description ? `${chosen.description} ` : "")
+        + (m.numClasses ? `${m.numClasses} classes; they travel with the model, so switching `
+           + "it switches the class pickers too." : "");
+      sel.addEventListener("change", () => switchModel(sel.value));
+      host.appendChild(sel);
+    }
+
+    // The catalogue is fetched once at startup, which is the wrong moment if
+    // the service was not up yet -- and it is re-read by the service on every
+    // request, so re-asking also picks up an edited models.json.
     const again = el("button", "link-btn", m.switching ? "loading…" : "re-scan");
     again.title = "Ask the service again for the models it can load";
     again.disabled = m.switching;
@@ -1417,49 +1459,7 @@ export function createSegmentation({
       render();
       loadModels();
     });
-    label.appendChild(again);
-    ctl.appendChild(label);
-
-    if (m.list === null) {
-      ctl.appendChild(el("div", "lib-meta",
-        m.switching ? "Asking the service…" : "Not asked yet — hit re-scan."));
-      host.appendChild(ctl);
-      return;
-    }
-    if (m.error) {
-      ctl.appendChild(el("div", "lib-meta",
-        `Could not reach the service: ${m.error} — start it and hit re-scan.`));
-      host.appendChild(ctl);
-      return;
-    }
-    if (!m.list.length) {
-      ctl.appendChild(el("div", "lib-meta",
-        "This service was started without a model catalogue, so the model cannot be "
-        + "switched from here."));
-      host.appendChild(ctl);
-      return;
-    }
-
-    const sel = el("select");
-    sel.disabled = m.switching || state.running || state.cp.running
-      || state.sal.running || state.abl.running;
-    for (const entry of m.list) {
-      // Only say "untrained" when the name has not already said it.
-      const bare = !entry.weighted && !/untrained|random/i.test(entry.name);
-      const o = el("option", null, entry.name + (bare ? " (untrained)" : ""));
-      o.value = entry.id;
-      o.selected = entry.id === m.active;
-      sel.appendChild(o);
-    }
-    sel.addEventListener("change", () => switchModel(sel.value));
-    ctl.appendChild(sel);
-
-    const chosen = m.list.find((e) => e.id === m.active);
-    ctl.appendChild(el("div", "lib-meta",
-      (chosen?.description ? `${chosen.description} ` : "")
-      + (m.numClasses ? `${m.numClasses} classes; they travel with the model, so switching `
-         + "it switches the legend too." : "")));
-    host.appendChild(ctl);
+    host.appendChild(again);
   }
 
   async function loadModels() {

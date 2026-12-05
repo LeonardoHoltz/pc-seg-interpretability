@@ -17,6 +17,7 @@ import { divergingColor } from "./pointview.js";
 const state = {
   scenes: [],
   filter: "",
+  convertedOnly: false,   // only scenes with a cached conversion (ready or stale)
   currentId: null,
   info: null,          // scene.json of the loaded scene
   pointcloud: null,
@@ -103,13 +104,13 @@ const segmentation = createSegmentation({
   },
   // Hovering the ceteris paribus curve puts a translucent copy of the object
   // where it sat when the model scored it along any of the three axes.
-  onHoverStep: ({ instanceId, translation, height }) => {
+  onHoverStep: ({ instanceId, translation, height, rotation }) => {
     const entry = instances.sceneInstances().find((e) => e.id === instanceId);
     if (!entry) return;
     const position = translation
       ? entry.anchor.map((p, a) => p + translation[a])
       : [entry.anchor[0], entry.anchor[1], height];
-    instances.showGhost(entry, position);
+    instances.showGhost(entry, position, rotation);
   },
   onHoverEnd: () => instances.hideGhost(),
   onPreload: ({ instanceId }) => {
@@ -180,13 +181,16 @@ function renderSceneList() {
   list.innerHTML = "";
 
   const needle = state.filter.trim().toLowerCase();
-  const visible = state.scenes.filter((s) => sceneMatches(s, needle));
+  const visible = state.scenes.filter((s) => sceneMatches(s, needle)
+    && (!state.convertedOnly || s.status === "ready" || s.status === "stale"));
 
   if (visible.length === 0) {
     const note = el("div", "empty-note");
     note.innerHTML = state.scenes.length === 0
       ? `No <code>.pcd</code> files under the scenes folder.<br><br>Drop some in and hit ⟳, or run <code>npm run demo</code>.`
-      : "No scene matches that filter.";
+      : state.convertedOnly && !needle
+        ? "No scene has been converted yet. Open one to convert it."
+        : "No scene matches that filter.";
     list.appendChild(note);
     return;
   }
@@ -200,7 +204,7 @@ function renderSceneList() {
   }
 
   // When filtering, expand everything so results are visible.
-  const filtering = needle.length > 0;
+  const filtering = needle.length > 0 || state.convertedOnly;
 
   for (const [folder, scenes] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
     const key = folder || "scenes";
@@ -1244,6 +1248,10 @@ requestAnimationFrame(tickStats);
 // ------------------------------------------------------------------ wiring
 $("#scene-search").addEventListener("input", (e) => {
   state.filter = e.target.value;
+  renderSceneList();
+});
+$("#scene-converted-only").addEventListener("change", (e) => {
+  state.convertedOnly = e.target.checked;
   renderSceneList();
 });
 $("#refresh-scenes").addEventListener("click", refreshScenes);

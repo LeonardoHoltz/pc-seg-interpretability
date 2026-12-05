@@ -67,7 +67,7 @@ docker/build_pointcept_image.sh             # once -> pcit-pointcept:latest
 tools/serve_pointcept.sh --weight model_best.pth
 ```
 
-Then point the Segmentation tab at `http://127.0.0.1:8500/`. Full details, including every
+Then set the **Endpoint** at the top right to `http://127.0.0.1:8500/`. Full details, including every
 flag and what the service does and deliberately does not do, are in
 [Serving a real model: Pointcept](#serving-a-real-model-pointcept).
 
@@ -860,6 +860,12 @@ its lowest point, all in metres. The other two coordinates, object geometry, col
 normals and background stay fixed. Each axis starts with the scene's bounds and remembers
 its edited range while the scene is open. Z is selected by default.
 
+The second row of the axis picker — **X / Y / Z rotation** — turns the object instead of
+moving it: the range is an angle in degrees (default −180…180) about that axis, through
+the object's bounding-box centre, and 0° is the object as scanned. Its normals turn with
+it, since both colour and normals are model inputs and a turned object with unturned
+normals would be a different object. Hovering a step draws the ghost at that angle.
+
 The result appears as a line chart with a table view beside it, labelled with the axis
 used for that run. Nothing is written to the scene — the octree is read but never rebuilt.
 Sweeps accept 2–256 steps in the controls; explicit API position lists accept 1–256.
@@ -879,8 +885,12 @@ and a `ceteris_paribus` block in the header carrying `direction` (the selected u
 `offsets` along it, `axis`, absolute axis `positions`, and the original XYZ `anchor`.
 The existing `heights` and `base` fields still describe the actual Z coordinates, so
 heights stay constant during X/Y sweeps. Existing services continue to use `direction`
-and `offsets` without changes. The service moves the
-masked points itself and replies with
+and `offsets` without changes. A rotation sweep (`axis` `rx`, `ry` or `rz`) adds a
+`rotation` block — `axis` (unit vector), `angles` in radians, and the world `pivot` —
+and sends all-zero `offsets`, so a service that does not know the block leaves the object
+where it is. The reply must then carry `rotated: true` in its header, otherwise the viewer
+reports that the service does not support rotation rather than plotting a flat curve.
+The service moves the masked points itself and replies with
 
     logits       float32  (S, C, M)   sweep position, class, masked point
 
@@ -907,8 +917,9 @@ For example, `POST /api/scenes/:id/ceteris` accepts:
 Use `positions: [-2, 0, 2]` instead of `range` for explicit coordinates. Omitting `axis`
 defaults to Z; existing `heights: [...]` requests still work for Z. Each result step
 includes `coordinate`, XYZ `position`, XYZ `translation`, signed `offset`, actual
-`height`, and mean probability `value`. The bundled mock uses height alone, so its X/Y
-curves are flat by design; use a trained service to measure spatial sensitivity.
+`height`, XYZ Euler `rotation` in radians, and mean probability `value`. The bundled
+mock uses height alone, so its X/Y curves are flat by design and it refuses rotation
+sweeps; use a trained service to measure spatial sensitivity.
 
 ### Interpretability: ablation (A minus B)
 
@@ -944,10 +955,10 @@ curl -s -X POST -d '{"model":"ptv3-s3dis13"}' http://127.0.0.1:8500/models
 {"model": "ptv3-s3dis13", "num_classes": 13, "class_names": {"0": "ceiling", …}}
 ```
 
-The viewer proxies both as `GET`/`POST /api/inference/models`, and the Segmentation tab
-shows a **Model** dropdown under the endpoint, with a **re-scan** beside it: the catalogue
-is fetched when the tab first opens, which is the wrong moment if the service was not up
-yet, and re-asking also picks up an edited `models.json` without a restart on either side. Each entry names its config, checkpoint and
+The viewer proxies both as `GET`/`POST /api/inference/models`, and the app bar shows a
+**Model** dropdown at its right end, beside the **Endpoint** field, so both are in view from every tab, with a
+**re-scan** beside it: the catalogue is fetched when the page loads, which is the wrong
+moment if the service was not up yet, and re-asking also picks up an edited `models.json` without a restart on either side. Each entry names its config, checkpoint and
 class names:
 
 ```jsonc

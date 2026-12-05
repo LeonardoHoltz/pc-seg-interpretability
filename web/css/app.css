@@ -118,6 +118,24 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
   font-size: 13px; font-weight: 600; letter-spacing: .2px; white-space: nowrap;
 }
 
+/* Endpoint and model, pushed to the bar's right end. */
+#service-bar {
+  margin-left: auto; padding-right: 16px;
+  display: flex; align-items: center; gap: 8px; flex: none;
+}
+#service-bar .bar-label {
+  font-size: 11px; font-weight: 600; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-faint);
+}
+#endpoint-input { width: 200px; padding: 4px 8px; font-size: 12px; font-family: var(--mono); }
+#model-bar {
+  display: flex; align-items: center; gap: 8px;
+  margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--line);
+}
+#model-bar:empty { display: none; }
+#model-bar select { width: auto; max-width: 260px; padding: 4px 8px; }
+#model-bar .model-bar-note { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
 #app.hide-scenes   { grid-template-columns: 0 0px 1fr 5px var(--controls-w); }
 #app.hide-controls { grid-template-columns: var(--panel-w) 5px 1fr 0px 0; }
 #app.hide-scenes.hide-controls { grid-template-columns: 0 0px 1fr 0px 0; }
@@ -246,6 +264,12 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
   width: 100%; padding: 7px 10px; font-size: 12px; font-family: var(--sans);
 }
 .search-wrap input::placeholder { color: var(--text-faint); }
+.search-wrap .check-row {
+  display: flex; align-items: center; gap: 6px; margin-top: 8px;
+  font-size: 12px; color: var(--text-dim); cursor: pointer; user-select: none;
+}
+/* Undo the text-field frame `.search-wrap input` gives every input. */
+.search-wrap .check-row input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
 
 .scene-group.collapsed .scene-group-body { display: none; }
 .scene-group.collapsed .group-caret { transform: rotate(-90deg); }

@@ -27,10 +27,23 @@ function prepare(sceneId, fields) {
   return { scene, octree, n, arrays };
 }
 
+/** Translations along x/y/z (metres), or rotations about them (degrees). */
+const SWEEP_AXES = ["x", "y", "z", "rx", "ry", "rz"];
+
+/** `v` turned `rad` radians about principal axis `a` (0, 1, 2), right-handed. */
+function rotateAbout(v, a, rad) {
+  const [i, j] = [[1, 2], [2, 0], [0, 1]][a];
+  const c = Math.cos(rad), s = Math.sin(rad);
+  const out = [...v];
+  out[i] = c * v[i] - s * v[j];
+  out[j] = s * v[i] + c * v[j];
+  return out;
+}
+
 /** Shared by the HTTP route and direct callers; validate before allocating a range. */
 export function parseCeterisSweep(opts = {}) {
   const axis = opts.axis ?? "z";
-  if (!["x", "y", "z"].includes(axis)) throw new Error("axis must be x, y or z");
+  if (!SWEEP_AXES.includes(axis)) throw new Error("axis must be x, y, z, rx, ry or rz");
   if (opts.heights !== undefined && (axis !== "z" || opts.positions !== undefined)) {
     throw new Error("heights is only supported for Z; use positions for an axis sweep");
   }
@@ -129,8 +142,11 @@ function readSweep(decoded, { numSteps, numObjectPoints, classValue }) {
 /**
  * @param opts.instanceId  which object to move
  * @param opts.classValue  the class whose probability is plotted
- * @param opts.axis        x, y or z (default z); only this coordinate changes
- * @param opts.positions   absolute anchor coordinates in metres along that axis
+ * @param opts.axis        x, y or z (default z); only this coordinate changes.
+ *                         rx, ry or rz turn the object about that axis through
+ *                         its bounding-box centre instead
+ * @param opts.positions   absolute anchor coordinates in metres along that axis,
+ *                         or angles in degrees for a rotation
  * @param opts.heights     legacy alias for positions on Z
  * @param opts.range       alternative to positions: {min, max, steps}
  */
@@ -144,7 +160,8 @@ export async function runCeterisParibus(sceneId, opts = {}) {
   if (!Number.isFinite(instanceId)) throw new Error("instanceId is required");
   if (!Number.isFinite(classValue)) throw new Error("classValue is required");
   const { axis, positions } = parseCeterisSweep(opts);
-  const axisIndex = ["x", "y", "z"].indexOf(axis);
+  const rotating = axis.startsWith("r");
+  const axisIndex = ["x", "y", "z"].indexOf(axis.at(-1));
   // Retain the direct caller's direction hook; the UI uses the three unit axes.
   const direction = opts.direction ?? [0, 1, 2].map((a) => Number(a === axisIndex));
   if (!Array.isArray(direction) || direction.length !== 3
@@ -165,9 +182,17 @@ export async function runCeterisParibus(sceneId, opts = {}) {
   }
   const objectAnchor = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]];
   const objectBase = objectAnchor[2];
-  const offsets = positions.map((p) => p - objectAnchor[axisIndex]);
-  const translations = offsets.map((offset) => direction.map((d) => d * offset));
-  const anchors = translations.map((delta) => objectAnchor.map((p, a) => p + delta[a]));
+  // The service turns the object about its bounding-box centre; the anchor
+  // swings around that pivot, which is what the hover preview needs to know.
+  const pivot = min.map((lo, a) => (lo + max[a]) / 2);
+  const radians = rotating ? positions.map((deg) => (deg * Math.PI) / 180) : null;
+  const offsets = rotating ? positions.map(() => 0) : positions.map((p) => p - objectAnchor[axisIndex]);
+  const anchors = rotating
+    ? radians.map((rad) => rotateAbout(objectAnchor.map((p, a) => p - pivot[a]), axisIndex, rad)
+      .map((p, a) => p + pivot[a]))
+    : offsets.map((offset) => objectAnchor.map((p, a) => p + direction[a] * offset));
+  const translations = anchors.map((p) => p.map((v, a) => v - objectAnchor[a]));
+  const rotations = positions.map((_, i) => [0, 1, 2].map((a) => (rotating && a === axisIndex ? radians[i] : 0)));
   if (anchors.some((p) => !p.every(Number.isFinite))) throw new Error("sweep coordinates overflow");
   const heights = anchors.map((p) => p[2]);
 
@@ -190,6 +215,9 @@ export async function runCeterisParibus(sceneId, opts = {}) {
       anchor: objectAnchor,
       heights,
       base: objectBase,
+      // Present only for rotation sweeps; `offsets` are then all zero, so a
+      // service that does not know this block leaves the object where it is.
+      ...(rotating ? { rotation: { axis: direction, angles: radians, pivot, unit: "radians" } } : {}),
       // What the reply should contain, so the service need not guess.
       expects: { logits: [positions.length, "C", indices.length] },
     },
@@ -197,7 +225,7 @@ export async function runCeterisParibus(sceneId, opts = {}) {
 
   onProgress({
     phase: "sending", progress: 0.2,
-    message: `Sending the scene once with ${positions.length} ${axis.toUpperCase()} positions ` +
+    message: `Sending the scene once with ${positions.length} ${rotating ? `${axis.at(-1).toUpperCase()} angles` : `${axis.toUpperCase()} positions`} ` +
              `(${(body.length / 1048576).toFixed(1)} MiB)`,
   });
 
@@ -227,6 +255,10 @@ export async function runCeterisParibus(sceneId, opts = {}) {
 
   onProgress({ phase: "decoding", progress: 0.85, message: "Reading the logits" });
   const decoded = decodeArrays(raw);
+  if (rotating && !decoded.meta.rotated) {
+    throw new Error("this inference service does not support rotation sweeps "
+      + "(its reply does not confirm the rotation was applied)");
+  }
   const { measure, values } = readSweep(decoded, {
     numSteps: positions.length,
     numObjectPoints: indices.length,
@@ -243,6 +275,7 @@ export async function runCeterisParibus(sceneId, opts = {}) {
     objectPoints: indices.length,
     objectBase,
     objectAnchor,
+    ...(rotating ? { pivot } : {}),
     axis,
     direction,
     measure,
@@ -250,7 +283,7 @@ export async function runCeterisParibus(sceneId, opts = {}) {
     responseBytes: raw.length,
     steps: positions.map((coordinate, i) => ({
       coordinate, position: anchors[i], translation: translations[i],
-      offset: offsets[i], height: heights[i], value: values[i],
+      offset: offsets[i], height: heights[i], rotation: rotations[i], value: values[i],
     })),
   };
 }

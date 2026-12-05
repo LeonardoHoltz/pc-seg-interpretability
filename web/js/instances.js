@@ -1335,12 +1335,14 @@ export function createInstanceManager({
     ghost.shown = false;
   }
 
-  function placeGhost(pos) {
+  // `rot` is XYZ Euler radians; a rotation sweep turns about one axis only, so
+  // the order is moot. The anchor lands on `pos` either way.
+  function placeGhost(pos, rot = [0, 0, 0]) {
     if (!ghost?.pointcloud) return;
     const pc = ghost.pointcloud;
     const [ax, ay, az] = ghost.entry.anchorLocal ?? [0, 0, 0];
     pc.position.set(0, 0, 0);
-    pc.rotation.set(0, 0, 0);
+    pc.rotation.set(rot[0], rot[1], rot[2]);
     pc.scale.set(1, 1, 1);
     pc.updateMatrix();
     // Same anchor compensation as a placed object: the octree's origin is the
@@ -1352,6 +1354,7 @@ export function createInstanceManager({
 
     if (ghost.helper) {
       ghost.helper.position.set(pos[0], pos[1], pos[2]);
+      ghost.helper.rotation.set(rot[0], rot[1], rot[2]);
       ghost.helper.updateMatrixWorld(true);
     }
   }
@@ -1378,20 +1381,21 @@ export function createInstanceManager({
     ghost.pointcloud = pc;
     ghost.helper = makeHelper(
       { size: entry.size, footprint: entry.footprint }, HIGHLIGHT_GHOST);
-    if (ghost.pending) api.showGhost(entry, ghost.pending);
+    if (ghost.pending) api.showGhost(entry, ghost.pending, ghost.pendingRot);
   };
 
-  api.showGhost = async function showGhost(entry, pos) {
+  api.showGhost = async function showGhost(entry, pos, rot) {
     if (!entry?.url) return;
     const key = `${entry.sceneId}#${entry.id}`;
 
     if (!ghost || ghost.key !== key) {
       const loading = api.preloadGhost(entry);
-      if (ghost) ghost.pending = pos;
+      if (ghost) { ghost.pending = pos; ghost.pendingRot = rot; }
       await loading;
       if (!ghost || ghost.key !== key || !ghost.pointcloud) return;
     }
     ghost.pending = pos;
+    ghost.pendingRot = rot;
     if (!ghost.pointcloud) return;                // still loading; it will land
 
     if (!ghost.shown) {
@@ -1400,7 +1404,7 @@ export function createInstanceManager({
       if (ghost.helper) overlayScene.add(ghost.helper);
       ghost.shown = true;
     }
-    placeGhost(pos);
+    placeGhost(pos, rot);
   };
 
   /** Takes the ghost out of the scene but keeps it loaded for the next hover. */
