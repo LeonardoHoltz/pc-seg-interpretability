@@ -77,14 +77,13 @@
     <!-- Its own area under the tabs: what is loose in the scene stays in view
          whichever tab you are working in. -->
     <section class="dock collapsed" id="hierarchy-dock">
-      <header id="hierarchy-head" title="The scene, and the objects currently lifted out of it">
+      <header id="hierarchy-head" title="Objects lifted out of the scene or placed from the library, waiting to be attached">
         <span class="caret">▼</span>
-        <h2>Hierarchy</h2>
+        <h2>Extra objects</h2>
         <span class="count" id="hierarchy-count"></span>
       </header>
       <div class="dock-body">
         <div id="object-tree"></div>
-        <div id="transform-content"></div>
       </div>
       <div class="dock-foot">
         <div class="btn-row">
@@ -120,6 +119,9 @@
     </div>
 
     <div id="stats-overlay"></div>
+
+    <!-- What is in focus: the inspected object, or the scene when nothing is. -->
+    <div id="focus-card"></div>
 
     <div id="stage-message">
       <div class="inner">

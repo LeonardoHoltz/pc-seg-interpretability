@@ -430,13 +430,23 @@ get two extra actions:
   an object directly in the viewport does the same thing. Identification is exact: Potree's
   GPU pick returns the picked point's `instance` value, so the object under the cursor is
   read from the data rather than guessed from bounding boxes (a long thin wall has a box
-  that swallows half the scene).
+  that swallows half the scene). The panel lists its GT class and, once the scene has been
+  segmented, the class most of its points were predicted as (with that share) and the top 3
+  classes by softmax probability averaged over its points. The segmentation run computes
+  these from the logits and stores them in `scene.json` under `prediction.instances`.
+  These details sit in a floating card in the viewport's bottom-right corner; with nothing
+  inspected the card shows the scene. Its **Show normals** checkbox draws arrows along the
+  surface normal at a few hundred evenly spaced points of whatever is in focus (served by
+  `GET /api/scenes/:id/normals?instance=<id>&n=<count>`).
 - **Detach** — lifts the object out of the scene. The scene's octree is rebuilt without its
   points and a movable copy appears in its place, already selected. Move it and use
-  **Attach** in the Hierarchy dock to put it back, or leave it out entirely. Detached objects
-  are greyed out in the library, and re-converting the scene from its PCD restores them.
+  **Attach** in its card to put it back. Until then it floats as a loose object,
+  back at its original spot every time the scene opens. Removing it (✕, Delete, or Remove
+  all) asks first and then **deletes** it: it is marked `deleted` in `scene.json`'s
+  `detached` list and stops floating back. Detached objects are greyed out in the library,
+  and re-converting the scene from its PCD restores them, deleted ones included.
 
-### The Hierarchy dock
+### The Extra objects dock
 
 Everything currently *loose* — lifted out of the scene, or dropped in from the library —
 lives in its own area at the foot of the left panel, below the tabs rather than being one
@@ -445,8 +455,8 @@ tree with the scene at the root:
 
 ```
 ▾ ◳ conferenceRoom_1                          2
-    ● board #1     detached · 16.9, 0.9, 0.8      [⚓ Attach] 🔓 ✕
-    ● tree #3      copy of demo_street · 4.1, …   [⚓ Attach] 🔓 ✕
+    ● board #1     detached · 16.9, 0.9, 0.8      🔓 ✕
+    ● tree #3      copy of demo_street · 4.1, …   🔓 ✕
 ```
 
 The scene's *own* objects are deliberately not listed: they are in the octree, not in this
@@ -455,8 +465,10 @@ what a bake would change — so if it is empty, the scene on disk is what you se
 
 Each row says where the object came from, because it decides what happens on the way back:
 something **detached** reclaims its original instance id, a **copy** is minted a new one.
-Selecting a row opens the transform controls below it, the same ones the viewport gizmo
-drives.
+Selecting a row (or clicking the object in the viewport) opens its controls in the floating
+card at the viewport's bottom-right: position, rotation, scale, **Attach**, drop to
+surface, duplicate and remove/delete. The dock itself only lists what is loose and holds
+**Attach all** and **Remove all**.
 
 The dock sits collapsed to a single line while there is nothing in it, and opens itself the
 moment something is lifted out of the scene — that is when it has anything to say. After
@@ -564,7 +576,7 @@ built once and shared, so per-class colour edits reach every cloud at the same t
 
 ### Attaching objects to the scene
 
-**Attach** on a row in the Hierarchy dock merges that one object into the scene's octree;
+**Attach** in a selected object's card merges that one object into the scene's octree;
 **Attach all** at the foot of the dock does the lot. Either way it asks first, showing how
 many objects and points are involved, a breakdown by class for a batch, and what the
 operation actually does.
@@ -589,6 +601,8 @@ entry is refreshed rather than orphaned.
 Because each merge rebuilds the octree from the PCD, objects merged by an *earlier* merge
 are carried over automatically — integrating a second object does not discard the first.
 `scene.json` records `baked` and `detached` as the octree's current state, not a history.
+Each rebuild also drops the scene's segmentation and saliency results, since they no longer
+line up with its points; run them again afterwards.
 
 > **This rewrites the cached octree, not your PCD.** Re-converting the scene from its
 > source file afterwards discards the merged objects. `scene.json` records what was
@@ -825,6 +839,11 @@ A few things worth knowing:
   points is bit-identical between positions.
 - **The sweep replies with `logits`, not `probs`**, so the viewer applies the softmax itself
   when it plots a class.
+- **Gradients go through spconv layers in training mode.** In eval mode spconv runs a raw
+  inference kernel that records no autograd, so a SpUNet's saliency used to stop about a
+  voxel past the object. Every gradient-based method (saliency, ablation, feature
+  visualisation) flips only the sparse conv modules to training mode while it runs.
+  BatchNorm stays in eval, so predictions don't change.
 - **Saliency is input × gradient** of the object's mean logit for the chosen class, taken
   with respect to the input features, from one forward and one backward. That is Captum's
   `InputXGradient`, done directly in about fifteen lines rather than wrapping Pointcept's

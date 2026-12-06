@@ -11,7 +11,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readSceneForInference, sceneArrays, withheldFields } from "./payload.mjs";
+import { readSceneForInference, sceneArrays, withheldFields, instanceColumn } from "./payload.mjs";
 import { rewriteSceneWithAttributes } from "../scene/attributes.mjs";
 import { encodeArrays, decodeArrays } from "./npbuffer.mjs";
 import { classColor, UNLABELED_COLOR, UNLABELED_NAMES } from "../scene/palette.mjs";
@@ -20,6 +20,50 @@ import { config } from "../config.mjs";
 
 /** Name of the attribute the returned labels are written into. */
 export const PREDICTION_ATTRIBUTE = "prediction";
+
+/**
+ * Per object: the class most of its points were given (and what share), and,
+ * when the service sent logits, the three classes with the highest softmax
+ * probability averaged over its points. Keyed by instance id; null when the
+ * scene has no instance field.
+ */
+export function objectSummary(scene, octree, labels, logits, classNames) {
+  let ids;
+  try { ids = instanceColumn(scene, octree).data; } catch { return null; }
+  const nameOf = (k) => classNames?.[k] ?? classNames?.[String(k)] ?? `class ${k}`;
+  const n = labels.length;
+  // logits arrive as [K, N]; anything else is ignored rather than misread.
+  const K = logits?.shape?.length === 2 && logits.shape[1] === n ? logits.shape[0] : 0;
+  const L = K ? logits.data : null;
+  const acc = new Map();   // id -> { points, votes: Map(label -> count), prob: Float64Array(K) }
+  const p = new Float64Array(K);
+  for (let i = 0; i < n; i++) {
+    const id = Number(ids[i]);
+    let a = acc.get(id);
+    if (!a) acc.set(id, (a = { points: 0, votes: new Map(), prob: new Float64Array(K) }));
+    a.points++;
+    const lab = Number(labels[i]);
+    a.votes.set(lab, (a.votes.get(lab) ?? 0) + 1);
+    if (!K) continue;
+    let max = -Infinity;
+    for (let k = 0; k < K; k++) { p[k] = L[k * n + i]; if (p[k] > max) max = p[k]; }
+    let sum = 0;
+    for (let k = 0; k < K; k++) { p[k] = Math.exp(p[k] - max); sum += p[k]; }
+    for (let k = 0; k < K; k++) a.prob[k] += p[k] / sum;
+  }
+  const out = {};
+  for (const [id, a] of acc) {
+    const [label, count] = [...a.votes].reduce((b, v) => (v[1] > b[1] ? v : b));
+    out[id] = {
+      points: a.points,
+      predicted: nameOf(label),
+      share: count / a.points,
+      top: K ? [...a.prob].map((s, k) => ({ name: nameOf(k), p: s / a.points }))
+        .sort((x, y) => y.p - x.p).slice(0, 3) : null,
+    };
+  }
+  return out;
+}
 
 /** Builds the request body from a scene's octree. */
 export function buildPayload(sceneId, { fields = null } = {}) {
@@ -138,7 +182,7 @@ export async function runSegmentation(sceneId, endpoint, options = {}) {
 
   onProgress({ phase: "decoding", progress: 0.6, message: "Reading the labels" });
 
-  let labels = null, scores = null, classNames = null;
+  let labels = null, scores = null, classNames = null, logits = null;
   const type = response.headers.get("content-type") ?? "";
   if (type.includes("json")) {
     const parsed = JSON.parse(raw.toString("utf8"));
@@ -149,6 +193,7 @@ export async function runSegmentation(sceneId, endpoint, options = {}) {
     const { meta, arrays } = decodeArrays(raw);
     labels = arrays.get("labels")?.data ?? null;
     scores = arrays.get("scores")?.data ?? null;
+    logits = arrays.get("logits") ?? null;
     classNames = meta.class_names ?? null;
   }
 
@@ -195,6 +240,7 @@ export async function runSegmentation(sceneId, endpoint, options = {}) {
     numPoints, numClasses: classes.length,
     hasScores: Boolean(scoreCol),
     classes: classes.map((c) => ({ value: c.value, name: c.name, count: c.count })),
+    instances: objectSummary(scene, octree, labels, logits, classNames),
   };
 
   writeFileSync(join(cacheDirFor(sceneId), "scene.json"), JSON.stringify(updated, null, 2));

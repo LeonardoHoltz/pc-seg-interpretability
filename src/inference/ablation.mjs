@@ -12,20 +12,12 @@
  * service answers, and the result lives in the panel until the next run.
  */
 import { encodeArrays, decodeArrays } from "./npbuffer.mjs";
-import { readSceneForInference, sceneArrays } from "./payload.mjs";
+import { readSceneForInference, sceneArrays, instanceColumn } from "./payload.mjs";
 import { config } from "../config.mjs";
 
 /** How many object points the viewer is sent for its three small previews. */
 const PREVIEW_LIMIT = 12000;
 
-/** The field that enumerates objects, as the scene recorded it. */
-function instanceColumn(scene, octree) {
-  const field = scene.roles?.instance?.source ?? scene.library?.field
-    ?? (scene.attributes ?? []).find((a) => a.kind === "categorical" && /instance|object/i.test(a.name))?.name;
-  const col = octree.columns.get(field) ?? octree.columns.get("instance");
-  if (!col) throw new Error("this scene has no instance field, so objects cannot be isolated");
-  return col;
-}
 
 export async function runAblation(sceneId, opts = {}) {
   const {

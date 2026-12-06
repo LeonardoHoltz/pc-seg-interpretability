@@ -8,6 +8,7 @@
 
 import {
   $, el, fmtInt, fmtBytes, fmtNum, rgbCss, rgbHex, hexRgb, encId, fetchJson, toast, drawThumbnail,
+  disposePointCloud,
 } from "./util.js";
 import { createInstanceManager } from "./instances.js";
 import { createSegmentation } from "./segmentation.js";
@@ -30,7 +31,7 @@ const state = {
     size: 1, sizeType: "ADAPTIVE", shape: "SQUARE", opacity: 1,
     budget: 2, background: "gradient", edl: true, bbox: false,
   },
-  classState: new Map(),  // attribute name -> Map(classIndex -> { visible, color })
+  classState: new Map(),  // attribute name -> Map(classKey -> { visible, color, picked })
   converting: new Set(),
 };
 
@@ -159,7 +160,7 @@ async function refreshScenes() {
     $("#scenes-dir").textContent = data.scenesDir;
     $("#scenes-dir").title = data.scenesDir;
     renderSceneList();
-    instances.loadLibrary();
+    await instances.loadLibrary();
   } catch (err) {
     toast(`Could not list scenes: ${err.message}`, true);
   }
@@ -367,10 +368,7 @@ function setStage(title, text, hint) {
 const hideStage = () => $("#stage-message").classList.add("hidden");
 
 function unloadCurrent() {
-  if (!state.pointcloud) return;
-  viewer.scene.scenePointCloud.remove(state.pointcloud);
-  const i = viewer.scene.pointclouds.indexOf(state.pointcloud);
-  if (i !== -1) viewer.scene.pointclouds.splice(i, 1);
+  disposePointCloud(viewer, state.pointcloud);
   state.pointcloud = null;
 }
 
@@ -453,6 +451,7 @@ function loadOctree(info) {
       buildInfoPanel();
       // The library marks which objects belong to the scene that is open.
       instances.refreshView();
+      instances.restoreDetached();     // detached, undeleted objects float again at their original spot
       segmentation.loadPreview(true);
 
       // Open on the segmentation field when the scene has one -- that is the
@@ -599,7 +598,7 @@ function currentGradient(opt, st) {
   if (!isCategorical) return Potree.Gradients[st.gradient];
 
   const cs = classStateFor(opt);
-  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(c.index)?.color ?? c.color }));
+  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(classKey(c))?.color ?? c.color }));
   const key = `${opt.potreeName}|${opt.min}|${opt.max}|${classes.map((c) => c.color.join(",")).join("|")}`;
   if (gradientCache.key !== key) {
     gradientCache = { key, value: categoricalGradient(classes, opt.min, opt.max) };
@@ -622,7 +621,7 @@ function classTexture(opt, material) {
   if (!Number.isInteger(opt.min) || !Number.isInteger(opt.max) || width > maxWidth) return null;
 
   const cs = classStateFor(opt);
-  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(c.index)?.color ?? c.color }));
+  const classes = classesFor(opt).map((c) => ({ ...c, color: cs.get(classKey(c))?.color ?? c.color }));
   const key = `${opt.potreeName}|${opt.min}|${opt.max}|${classes.map((c) => c.color.join(",")).join("|")}`;
   if (classTextureCache.key === key) return classTextureCache.value;
 
@@ -636,8 +635,67 @@ function classTexture(opt, material) {
   const texture = new lut.constructor(data, width, 1, lut.format);
   texture.magFilter = texture.minFilter = lut.magFilter;
   texture.needsUpdate = true;
+  texture.__shared = true;              // one table for every cloud; disposePointCloud skips it
+  classTextureCache.value?.dispose();   // superseded; a cloud still bound to it re-uploads on use
   classTextureCache = { key, value: texture };
   return texture;
+}
+
+/**
+ * A cloud cut from another scene carries that scene's class ids. Its colours
+ * come from this scene's state for the same class *name*, else its own colour.
+ */
+function foreignColor(c, cs) {
+  return cs?.get(classKey(c))?.color ?? c.color;
+}
+
+// Potree copies viewer.classifications onto every material each frame; this
+// material reads its own table instead, rebuilt from the current class state.
+function installForeignClassification(pointcloud) {
+  const material = pointcloud.material;
+  if (Object.getOwnPropertyDescriptor(material, "classification")?.get) return;
+  Object.defineProperty(material, "classification", {
+    configurable: true,
+    set() {},
+    get() {
+      const opt = state.attribute?.kind === "classification" ? state.attribute : null;
+      const cs = opt ? state.classState.get(opt.potreeName) : null;
+      const table = { DEFAULT: { visible: true, name: "other", color: [0.35, 0.38, 0.42, 1.0] } };
+      for (const c of pointcloud.__pcitSource.classification) {
+        const col = foreignColor(c, cs);
+        table[c.index] = {
+          visible: cs?.get(classKey(c))?.visible ?? true, name: c.name,
+          color: [col[0] / 255, col[1] / 255, col[2] / 255, 1.0],
+        };
+      }
+      return table;
+    },
+  });
+}
+
+/** The categorical LUT for a borrowed cloud: its own values, coloured by name. */
+function foreignClassTexture(pointcloud, opt, material) {
+  const own = pointcloud.__pcitSource?.attrs?.[opt.name];
+  if (!own?.length) return null;
+  const min = Math.min(...own.map((c) => c.value)), max = Math.max(...own.map((c) => c.value));
+  const width = max - min + 1;
+  if (!Number.isInteger(min) || !Number.isInteger(max) || width > (viewer.renderer.capabilities?.maxTextureSize ?? 4096)) return null;
+  const cs = classStateFor(opt);
+  const colors = own.map((c) => [c.value, foreignColor(c, cs)]);
+  const key = `${opt.potreeName}|${colors.map(([v, col]) => `${v}:${col}`).join("|")}`;
+  if (pointcloud.__pcitTex?.key === key) return pointcloud.__pcitTex;
+
+  const data = new Uint8Array(width * 4);
+  for (let i = 0; i < width; i++) data.set([89, 97, 107, 255], i * 4);
+  for (const [v, col] of colors) data.set([...col, 255], (v - min) * 4);
+  const lut = material.classificationTexture;
+  const texture = new lut.constructor(data, width, 1, lut.format);
+  texture.magFilter = texture.minFilter = lut.magFilter;
+  texture.needsUpdate = true;
+  texture.__shared = true;                  // owned by the cloud, freed below or by disposePointCloud
+  pointcloud.__pcitTex?.texture.dispose();
+  pointcloud.__pcitTex = { key, texture, min, max };
+  return pointcloud.__pcitTex;
 }
 
 function styleMaterial(pointcloud) {
@@ -690,16 +748,26 @@ function styleMaterial(pointcloud) {
     ? opt.potreeName
     : (available.includes("rgba") ? "rgba" : "elevation");
 
+  // Potree's gradient setter makes a new texture and drops the old one on the GPU.
+  const replacedTexture = (old) => {
+    if (old && old !== material.gradientTexture && !old.__shared) old.dispose();
+  };
+  const previousTexture = material.gradientTexture;
+
+  if (pointcloud.__pcitSource) installForeignClassification(pointcloud);
+
   const st = attrStateFor(opt);
   const isClassField = opt.kind === "categorical" || (opt.kind === "prediction" && opt.classes);
-  const table = isClassField ? classTexture(opt, material) : null;
+  const foreign = isClassField && pointcloud.__pcitSource ? foreignClassTexture(pointcloud, opt, material) : null;
+  const table = foreign?.texture ?? (isClassField ? classTexture(opt, material) : null);
   if (table) {
     // What Potree's gradient setter does, _gradient included so that assigning a
     // real ramp later regenerates the texture instead of keeping this one.
     material._gradient = table;
     material.gradientTexture = material.uniforms.gradient.value = table;
     // Half a value of margin puts each integer on its texel's centre.
-    material.setRange(opt.potreeName, [opt.min - 0.5, opt.max + 0.5]);
+    const [lo, hi] = foreign ? [foreign.min, foreign.max] : [opt.min, opt.max];
+    material.setRange(opt.potreeName, [lo - 0.5, hi + 0.5]);
   } else if (opt.kind === "categorical" || opt.kind === "continuous"
       || opt.kind === "prediction" || opt.kind === "saliency") {
     material.gradient = currentGradient(opt, st);
@@ -708,6 +776,7 @@ function styleMaterial(pointcloud) {
     material.gradient = currentGradient(opt, st);
     material.intensityRange = st.range.slice();
   }
+  replacedTexture(previousTexture);
 }
 
 /** Re-styles everything on screen: the scene and every placed object. */
@@ -761,15 +830,27 @@ function classesFor(opt) {
   return opt.classes ?? [];
 }
 
+/**
+ * Who a class is, for remembering its state: the name, not the position in the
+ * table. A new segmentation can predict a class the last one did not, which
+ * shifts every position after it -- keyed by position, the remembered colours
+ * then land on the wrong classes.
+ */
+const classKey = (c) => c.name ?? `value ${c.value}`;
+
 /** Per-class colour + visibility, remembered while the scene stays loaded. */
 function classStateFor(opt) {
   const key = opt.potreeName;
-  if (!state.classState.has(key)) {
-    const m = new Map();
-    for (const c of classesFor(opt)) m.set(c.index, { visible: true, color: c.color.slice() });
-    state.classState.set(key, m);
+  if (!state.classState.has(key)) state.classState.set(key, new Map());
+  const m = state.classState.get(key);
+  for (const c of classesFor(opt)) {
+    const st = m.get(classKey(c));
+    // A class seen for the first time (a new run can add some) gets an entry;
+    // a colour picked by hand outlives new results, any other follows the table.
+    if (!st) m.set(classKey(c), { visible: true, color: c.color.slice(), picked: false });
+    else if (!st.picked) st.color = c.color.slice();
   }
-  return state.classState.get(key);
+  return m;
 }
 
 /**
@@ -783,7 +864,7 @@ function applyClassification(opt) {
   const cs = classStateFor(opt);
   const table = {};
   for (const c of classesFor(opt)) {
-    const st = cs.get(c.index);
+    const st = cs.get(classKey(c));
     table[c.index] = {
       visible: st.visible,
       name: c.name,
@@ -861,7 +942,7 @@ function buildClassPanel(host, opt) {
     }
 
     for (const c of shown) {
-      const st = cs.get(c.index);
+      const st = cs.get(classKey(c));
       const row = el("div", "legend-item");
       if (!st.visible) row.classList.add("hidden-class");
 
@@ -873,6 +954,7 @@ function buildClassPanel(host, opt) {
       picker.value = rgbHex(st.color);
       picker.addEventListener("input", () => {
         st.color = hexRgb(picker.value);
+        st.picked = true;
         sw.style.background = rgbCss(st.color);
         if (isLut) applyClassification(opt);
         else refreshCategoricalGradient();
@@ -893,7 +975,7 @@ function buildClassPanel(host, opt) {
         const solo = el("div", "solo", "only");
         solo.title = "Show only this class";
         solo.addEventListener("click", () => {
-          for (const [idx, s] of cs) s.visible = idx === c.index;
+          for (const [k, s] of cs) s.visible = k === classKey(c);
           applyClassification(opt);
           draw();
         });

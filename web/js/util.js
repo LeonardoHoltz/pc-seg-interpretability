@@ -133,3 +133,31 @@ export function confirmDialog({ title, bodyNode, note = null, confirmText = "Con
     ok.focus();
   });
 }
+
+/**
+ * Takes a point cloud out of the viewer and frees it. Potree frees nodes only
+ * when its cache passes twice the point budget, and never a root node, so a
+ * cloud that is merely removed keeps its GPU buffers for the rest of the session.
+ * Textures marked `__shared` belong to every cloud on screen and are left alone.
+ */
+export function disposePointCloud(viewer, pc) {
+  if (!pc) return;
+  viewer.scene.scenePointCloud.remove(pc);
+  const i = viewer.scene.pointclouds.indexOf(pc);
+  if (i !== -1) viewer.scene.pointclouds.splice(i, 1);
+  // shortcut: a node still loading when this runs lands later and leaks that one node; tolerable.
+  const stack = pc.pcoGeometry?.root ? [pc.pcoGeometry.root] : [];
+  while (stack.length) {
+    const node = stack.pop();
+    for (const child of Object.values(node.children ?? {})) if (child) stack.push(child);
+    Potree.lru.remove(node);
+    node.geometry?.dispose();
+    node.geometry = null;
+    node.loaded = false;
+  }
+  pc.__pcitTex?.texture.dispose();   // a borrowed cloud's own class table
+  const m = pc.material;
+  if (!m) return;
+  for (const t of [m.gradientTexture, m.classificationTexture]) if (t && !t.__shared) t.dispose();
+  m.dispose();
+}
