@@ -5,9 +5,16 @@
     "litept-scannet20": {
       "name": "LitePT-small \u00b7 ScanNet 20",
       "config": "configs/scannet/semseg-litept-v1m1-0-small.py",
-      "weight": "weights/litept_scannet.pth",
+      "weight": "weights/litept.pth",
       "classNames": "config/scannet/classes.json",
       "description": "Fast indoor semantic segmentation, 20 ScanNet classes."
+    },
+    "spunet-scannet20": {
+      "name": "SpUNet (spconv) \u00b7 ScanNet 20",
+      "config": "configs/scannet/semseg-spunet-v1m1-0-base.py",
+      "weight": "weights/spconv.pth",
+      "classNames": "config/scannet/classes.json",
+      "description": "Sparse-convolution U-Net (MinkUNet-style), 20 ScanNet classes."
     },
     "ptv3-s3dis13": {
       "name": "PTv3 \u00b7 S3DIS 13",

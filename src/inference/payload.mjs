@@ -34,6 +34,15 @@ export const SENDABLE_SCALAR = /^normal_?[xyz](_field)?$/i;
 const NOT_A_FIELD = new Set(["rgb", "rgba", "position"]);
 
 /** Reads a converted scene: its description and its points. */
+/** The field that enumerates objects, as the scene recorded it. */
+export function instanceColumn(scene, octree) {
+  const field = scene.roles?.instance?.source ?? scene.library?.field
+    ?? (scene.attributes ?? []).find((a) => a.kind === "categorical" && /instance|object/i.test(a.name))?.name;
+  const col = octree.columns.get(field) ?? octree.columns.get("instance");
+  if (!col) throw new Error("this scene has no instance field, so objects cannot be isolated");
+  return col;
+}
+
 export function readSceneForInference(sceneId) {
   const dir = cacheDirFor(sceneId);
   const sceneJson = join(dir, "scene.json");

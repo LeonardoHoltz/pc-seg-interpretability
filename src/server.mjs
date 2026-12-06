@@ -8,6 +8,7 @@
  *   /api/scenes/:id/convert start a conversion (returns a job id)
  *   /api/scenes/:id/instances  the instance library extracted from one scene
  *   /api/scenes/:id/bake    merge placed objects into the scene's octree
+ *   /api/scenes/:id/normals sampled points with normals (?instance=<id>&n=<count>)
  *   /api/scenes/:id/instances/:n/resample  rescale one object, resampling it
  *                           to the scene's point density
  *   /api/scenes/:id/segment/preview  what a segmentation request would send
@@ -18,6 +19,7 @@
  *   /api/scenes/:id/saliency  ask the service for a per-point scalar about one
  *                           object and add it to the scene as an attribute
  *   /api/inference/models   GET the service's model catalogue, POST to switch
+ *   /api/inference/featureviz  optimise a cloud from noise to maximise a logit
  *   DELETE /api/scenes/:id/attributes  drop analysis fields (saliency,
  *                           prediction) and rebuild the octree without them
  *   /api/scenes/:id/ablation  two class heatmaps for one object, their
@@ -42,6 +44,7 @@ import { previewPayload } from "./inference/predict.mjs";
 import { parseCeterisSweep } from "./inference/ceteris.mjs";
 import { sceneThumbnail } from "./scene/thumbnail.mjs";
 import { readOctree } from "./octree/read.mjs";
+import { instanceColumn } from "./inference/payload.mjs";
 
 /**
  * Every class the dataset defines for a scene's semantic field, named and
@@ -289,6 +292,41 @@ function handle(req, res) {
     return sendJson(res, 202, { jobId: job.id });
   }
 
+  // A few points with their normals, for the viewer to draw as arrows: the
+  // whole scene, or one object with ?instance=<id>. Evenly strided, not random,
+  // so the same arrows come back each time.
+  m = /^\/api\/scenes\/(.+)\/normals$/.exec(path);
+  if (m && req.method === "GET") {
+    const id = decodeURIComponent(m[1]);
+    if (!existsSync(join(cacheDirFor(id), "scene.json"))) return sendError(res, 404, "not converted");
+    const cloud = readOctree(cacheDirFor(id));
+    const col = (...names) => names.map((n) => cloud.columns.get(n)).find(Boolean);
+    const packed = col("normal", "normals");
+    const axes = packed?.numElements === 3 ? null
+      : ["x", "y", "z"].map((a) => col(`normal_${a}`, `normal${a}`, `n${a}`));
+    if (!packed && axes.some((c) => !c)) return sendError(res, 404, "this scene has no normals");
+    const normalAt = (i, k) => (axes ? axes[k].data[i] : packed.data[i * 3 + k]);
+
+    let indices = null;
+    if (url.searchParams.has("instance")) {
+      const scene = JSON.parse(readFileSync(join(cacheDirFor(id), "scene.json"), "utf8"));
+      const want = Number(url.searchParams.get("instance"));
+      let ids;
+      try { ids = instanceColumn(scene, cloud).data; } catch (err) { return sendError(res, 404, err.message); }
+      indices = [];
+      for (let i = 0; i < cloud.count; i++) if (ids[i] === want) indices.push(i);
+    }
+    const total = indices ? indices.length : cloud.count;
+    const want = Math.max(1, Math.min(2000, Number(url.searchParams.get("n")) || 300));
+    const step = Math.max(1, total / want);
+    const points = [];
+    for (let j = 0; j < total; j += step) {
+      const i = indices ? indices[Math.floor(j)] : Math.floor(j);
+      points.push([cloud.x[i], cloud.y[i], cloud.z[i], normalAt(i, 0), normalAt(i, 1), normalAt(i, 2)]);
+    }
+    return sendJson(res, 200, { total, points });
+  }
+
   // The scene browser's card picture. Written during conversion; a cache built
   // before thumbnails existed gets one computed from its octree, once.
   m = /^\/api\/scenes\/(.+)\/thumbnail$/.exec(path);
@@ -391,6 +429,8 @@ function handle(req, res) {
       // An id that was detached and later merged back in is present again.
       const detached = new Set((scene.converted?.detached ?? []).map((d) => d.instanceId));
       for (const b of scene.converted?.baked ?? []) detached.delete(b.newInstanceId);
+      // Detached and then deleted: still out of the scene, but no longer floats back.
+      const deleted = new Set((scene.converted?.detached ?? []).filter((d) => d.deleted).map((d) => d.instanceId));
 
       // Class ids mean different things in different label spaces: S3DIS class 8
       // is a chair, ScanNet class 8 is a door, and even where the *word* agrees
@@ -423,6 +463,7 @@ function handle(req, res) {
           classColor: inst.class?.color ?? [150, 150, 150],
           classValue: inst.class?.value ?? null,
           detached: detached.has(inst.id),
+          deleted: detached.has(inst.id) && deleted.has(inst.id),
         };
         out.push(entry);
 
@@ -534,6 +575,39 @@ function handle(req, res) {
         .then((doc) => sendJson(res, 200, doc))
         .catch((err) => sendError(res, 502, err.message));
     }
+  }
+
+  // Activation maximisation. No scene is involved, but it is a long GPU job, so
+  // it rides the same worker + SSE machinery as the rest.
+  if (path === "/api/inference/featureviz" && req.method === "POST") {
+    return readJsonBody(req).then((body) => {
+      const endpoint = String(body.endpoint ?? "").trim();
+      if (!/^https?:\/\//i.test(endpoint)) {
+        return sendError(res, 400, "endpoint must be an http(s) URL");
+      }
+      const classValue = Number(body.classValue);
+      if (!Number.isFinite(classValue)) return sendError(res, 400, "classValue is required");
+
+      const job = startJob("feature-viz", "./workers/featureviz.mjs", {
+        endpoint, classValue,
+        points: Math.max(64, Math.min(Number(body.points) || 4096, 100000)),
+        steps: Math.max(1, Math.min(Number(body.steps) || 300, 5000)),
+        lr: Number(body.lr) || 0.05,
+        sparsity: Number.isFinite(Number(body.sparsity)) ? Number(body.sparsity) : 0.5,
+        mode: ["search", "es", "prune", "grow", "plane", "shell"].includes(body.mode) ? body.mode : "occupancy",
+        seeds: Math.max(1, Number(body.seeds) || 10),
+        jitter: Number.isFinite(Number(body.jitter)) ? Number(body.jitter) : 0,
+        saturation: Math.max(4, Math.min(Number(body.saturation) || 12, 40)),
+        add: Math.max(1, Number(body.add) || 4),
+        radius: Number(body.radius) || 0.08,
+        keep_floor: Number(body.keepFloor) || 0.1,
+        population: Math.max(2, Math.min(Number(body.population) || 20, 64)),
+        sigma: Number(body.sigma) || 0.05,
+        fraction: Number(body.fraction) || 0.05,
+        seed: Number(body.seed) || 0,
+      });
+      sendJson(res, 202, { jobId: job.id });
+    }).catch((err) => sendError(res, 400, err.message));
   }
 
   // Take analysis fields back off a scene: one, several, or all of them.
@@ -656,6 +730,25 @@ function handle(req, res) {
     job.resultUrl = urlPath;
     job.resultDir = relDir;
     return sendJson(res, 202, { jobId: job.id, url: urlPath, dir: relDir, scale });
+  }
+
+  // Delete detached objects for good: they stay out of the octree and stop
+  // floating back each time the scene loads. Only scene.json changes.
+  m = /^\/api\/scenes\/(.+)\/detached\/delete$/.exec(path);
+  if (m && req.method === "POST") {
+    const file = join(cacheDirFor(decodeURIComponent(m[1])), "scene.json");
+    if (!existsSync(file)) return sendError(res, 404, "this scene has not been converted");
+    return readJsonBody(req).then((body) => {
+      const ids = new Set((Array.isArray(body.ids) ? body.ids : []).map(Number));
+      if (ids.size === 0) return sendError(res, 400, "give the instance ids to delete");
+      const scene = JSON.parse(readFileSync(file, "utf8"));
+      let deleted = 0;
+      for (const d of scene.detached ?? []) {
+        if (ids.has(Number(d.instanceId)) && !d.deleted) { d.deleted = true; deleted++; }
+      }
+      writeFileSync(file, JSON.stringify(scene, null, 2));
+      sendJson(res, 200, { deleted });
+    }).catch((err) => sendError(res, 400, err.message));
   }
 
   m = /^\/api\/scenes\/(.+)\/bake$/.exec(path);

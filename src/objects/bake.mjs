@@ -31,6 +31,7 @@ import { readOctree } from "../octree/read.mjs";
 import { silhouette, footprintHull, SILHOUETTE } from "./instances.mjs";
 import { classColor, UNLABELED_COLOR, UNLABELED_NAMES } from "../scene/palette.mjs";
 import { cacheDirFor, resolveScene, readSidecar } from "../scene/registry.mjs";
+import { analysisAttributes } from "../scene/attributes.mjs";
 
 /** Rotation about z, then uniform scale, then translation. */
 function makeTransform({ pos, yaw, scale }) {
@@ -55,8 +56,11 @@ function minMaxOf(data, stride = 1, element = 0) {
   return [lo, hi];
 }
 
-/** Refreshes class counts, adding entries for values that appeared after a merge. */
-function recountClasses(existing, values) {
+/**
+ * Refreshes class counts, adding entries for values that appeared after a merge.
+ * `known` (value -> class) names them from the scene they came from.
+ */
+function recountClasses(existing, values, known = new Map()) {
   const counts = new Map();
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
@@ -70,11 +74,11 @@ function recountClasses(existing, values) {
     if (byValue.has(value)) {
       byValue.get(value).count = count;
     } else {
-      const name = `class ${value}`;
+      const name = known.get(value)?.name ?? `class ${value}`;
       byValue.set(value, {
         value, index: nextIndex,
         name,
-        color: UNLABELED_NAMES.has(name) ? UNLABELED_COLOR : classColor(nextIndex),
+        color: known.get(value)?.color ?? (UNLABELED_NAMES.has(name) ? UNLABELED_COLOR : classColor(nextIndex)),
         count,
       });
       nextIndex++;
@@ -141,7 +145,8 @@ export function bakeInstances(sceneId, placements, options = {}) {
 
   // ---- the objects to merge in ------------------------------------------
   onProgress({ phase: "reading", progress: 0.2, message: "Reading placed objects" });
-  const targetClasses = sceneInfo.classification?.classes ?? [];
+  // Copied, because objects from other scenes can add classes this one lacks.
+  const targetClasses = (sceneInfo.classification?.classes ?? []).map((c) => ({ ...c }));
   const targetIndexByValue = new Map(targetClasses.map((c) => [c.value, c.index]));
   const targetIndexByName = new Map(targetClasses.map((c) => [c.name, c.index]));
 
@@ -197,6 +202,7 @@ export function bakeInstances(sceneId, placements, options = {}) {
     if (p.restoreInstanceId != null) usedIds.add(Number(p.restoreInstanceId));
   }
 
+  const knownClasses = new Map();   // attribute name -> (value -> class), from source scenes
   const parts = [];
   for (const placement of placements) {
     const srcScene = placement.sourceSceneId ?? sceneId;
@@ -209,13 +215,34 @@ export function bakeInstances(sceneId, placements, options = {}) {
     const data = readOctree(dir);
 
     // The source scene's class indices mean nothing here; map them by value.
+    // A class this scene has never had is added to its table, not called unlabeled.
     let indexMap = null;
     const srcJson = join(cacheDirFor(srcScene), "scene.json");
     if (srcScene !== sceneId && existsSync(srcJson)) {
       const src = JSON.parse(readFileSync(srcJson, "utf8"));
-      indexMap = new Map();
-      for (const c of src.classification?.classes ?? []) {
-        indexMap.set(c.index, targetIndexByValue.get(c.value) ?? targetIndexByName.get(c.name) ?? 0);
+      const srcByIndex = new Map((src.classification?.classes ?? []).map((c) => [c.index, c]));
+      const cache = new Map();
+      indexMap = {
+        get(srcIdx) {
+          if (cache.has(srcIdx)) return cache.get(srcIdx);
+          const c = srcByIndex.get(srcIdx);
+          let t = c ? (targetIndexByValue.get(c.value) ?? targetIndexByName.get(c.name)) : 0;
+          if (t === undefined) {
+            t = Math.max(-1, ...targetClasses.map((x) => x.index)) + 1;
+            targetClasses.push({ value: c.value, index: t, name: c.name, color: c.color, count: 0 });
+            targetIndexByValue.set(c.value, t);
+            targetIndexByName.set(c.name, t);
+          }
+          cache.set(srcIdx, t);
+          return t;
+        },
+      };
+      // Names for the other label fields (segment200, ...), for values new to this scene.
+      for (const a of src.attributes ?? []) {
+        if (!Array.isArray(a.classes)) continue;
+        const known = knownClasses.get(a.name) ?? new Map();
+        for (const c of a.classes) if (c && typeof c === "object" && !known.has(c.value)) known.set(c.value, c);
+        knownClasses.set(a.name, known);
       }
     }
 
@@ -253,8 +280,15 @@ export function bakeInstances(sceneId, placements, options = {}) {
     X[k] = bx[i]; Y[k] = by[i]; Z[k] = bz[i];
   }
 
+  // Predictions and saliency describe the scene as it was when they were run.
+  // The source has no such columns, so rebuilt they would read as zero for every
+  // point (one flat colour), and merged objects never had values. Drop them; the
+  // caller is told which, so it can ask for a re-run on the edited scene.
+  const stale = new Set(analysisAttributes(sceneInfo).map((a) => a.name));
+  const keptAttributes = sceneInfo.attributes.filter((a) => !stale.has(a.name));
+
   const specs = [];
-  for (const att of sceneInfo.attributes) {
+  for (const att of keptAttributes) {
     if (att.kind === "color") {
       specs.push({ att, kind: "color", octreeName: "rgb",
         r: new Uint16Array(total), g: new Uint16Array(total), b: new Uint16Array(total) });
@@ -392,7 +426,7 @@ export function bakeInstances(sceneId, placements, options = {}) {
   // they now sit. Without this an integrated object has no library entry, so
   // clicking it in the viewport resolves to nothing and it can never be
   // inspected or detached again.
-  const updated0Classes = sceneInfo.classification?.classes ?? [];
+  const updated0Classes = targetClasses;
   if (existsSync(libraryPath0)) {
     const library = JSON.parse(readFileSync(libraryPath0, "utf8"));
     const byId = new Map(library.instances.map((e) => [e.id, e]));
@@ -478,12 +512,12 @@ export function bakeInstances(sceneId, placements, options = {}) {
   updated.bytesPerPoint = result.bytesPerPoint;
   updated.octreeBytes = result.octreeBytes;
 
-  updated.attributes = sceneInfo.attributes.map((att) => {
+  updated.attributes = keptAttributes.map((att) => {
     const spec = specs.find((s) => s.att.name === att.name);
     if (!spec) return att;
     const next = { ...att };
     if (spec.range) { next.min = spec.range[0]; next.max = spec.range[1]; }
-    if (att.classes) next.classes = recountClasses(att.classes, spec.data);
+    if (att.classes) next.classes = recountClasses(att.classes, spec.data, knownClasses.get(att.name));
     return next;
   });
 
@@ -493,7 +527,7 @@ export function bakeInstances(sceneId, placements, options = {}) {
     for (let i = 0; i < spec.data.length; i++) counts.set(spec.data[i], (counts.get(spec.data[i]) ?? 0) + 1);
     updated.classification = {
       ...updated.classification,
-      classes: updated.classification.classes.map((c) => ({ ...c, count: counts.get(c.index) ?? 0 })),
+      classes: targetClasses.map((c) => ({ ...c, count: counts.get(c.index) ?? 0 })),
     };
   }
 
@@ -514,10 +548,20 @@ export function bakeInstances(sceneId, placements, options = {}) {
   updated.bakedPoints = extra;
 
   const detachedIds = new Set([...(sceneInfo.detached ?? []).map((d) => Number(d.instanceId)), ...excludeNow]);
-  updated.detached = [...detachedIds].map((instanceId) => ({ instanceId }));
+  // A deletion outlives the rebuild, unless the object is being detached anew.
+  const wasDeleted = new Set((sceneInfo.detached ?? []).filter((d) => d.deleted).map((d) => Number(d.instanceId)));
+  updated.detached = [...detachedIds].map((instanceId) =>
+    (wasDeleted.has(instanceId) && !excludeNow.has(instanceId) ? { instanceId, deleted: true } : { instanceId }));
   updated.detachedPoints = numValid - numBase;
+
+  if (stale.size) {
+    delete updated.prediction;
+    delete updated.saliency;
+    delete updated.saliencyRuns;
+  }
 
   writeFileSync(sceneJsonPath, JSON.stringify(updated, null, 2));
   onProgress({ phase: "done", progress: 1, message: "Done" });
-  return updated;
+  // Not written to scene.json: it describes this bake, not the octree.
+  return { ...updated, droppedAnalysis: [...stale] };
 }

@@ -31,6 +31,7 @@ For how the code is organised and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
   - [Interpretability: ceteris paribus](#interpretability-ceteris-paribus)
   - [Interpretability: ablation (A minus B)](#interpretability-ablation-a-minus-b)
   - [Interpretability: saliency](#interpretability-saliency)
+  - [Interpretability: feature visualisation](#interpretability-feature-visualisation)
 - [Commands](#commands)
 - [Input formats](#input-formats)
 - [How the conversion works](#how-the-conversion-works)
@@ -66,7 +67,7 @@ docker/build_pointcept_image.sh             # once -> pcit-pointcept:latest
 tools/serve_pointcept.sh --weight model_best.pth
 ```
 
-Then point the Segmentation tab at `http://127.0.0.1:8500/`. Full details, including every
+Then set the **Endpoint** at the top right to `http://127.0.0.1:8500/`. Full details, including every
 flag and what the service does and deliberately does not do, are in
 [Serving a real model: Pointcept](#serving-a-real-model-pointcept).
 
@@ -429,13 +430,23 @@ get two extra actions:
   an object directly in the viewport does the same thing. Identification is exact: Potree's
   GPU pick returns the picked point's `instance` value, so the object under the cursor is
   read from the data rather than guessed from bounding boxes (a long thin wall has a box
-  that swallows half the scene).
+  that swallows half the scene). The panel lists its GT class and, once the scene has been
+  segmented, the class most of its points were predicted as (with that share) and the top 3
+  classes by softmax probability averaged over its points. The segmentation run computes
+  these from the logits and stores them in `scene.json` under `prediction.instances`.
+  These details sit in a floating card in the viewport's bottom-right corner; with nothing
+  inspected the card shows the scene. Its **Show normals** checkbox draws arrows along the
+  surface normal at a few hundred evenly spaced points of whatever is in focus (served by
+  `GET /api/scenes/:id/normals?instance=<id>&n=<count>`).
 - **Detach** — lifts the object out of the scene. The scene's octree is rebuilt without its
   points and a movable copy appears in its place, already selected. Move it and use
-  **Attach** in the Hierarchy dock to put it back, or leave it out entirely. Detached objects
-  are greyed out in the library, and re-converting the scene from its PCD restores them.
+  **Attach** in its card to put it back. Until then it floats as a loose object,
+  back at its original spot every time the scene opens. Removing it (✕, Delete, or Remove
+  all) asks first and then **deletes** it: it is marked `deleted` in `scene.json`'s
+  `detached` list and stops floating back. Detached objects are greyed out in the library,
+  and re-converting the scene from its PCD restores them, deleted ones included.
 
-### The Hierarchy dock
+### The Extra objects dock
 
 Everything currently *loose* — lifted out of the scene, or dropped in from the library —
 lives in its own area at the foot of the left panel, below the tabs rather than being one
@@ -444,8 +455,8 @@ tree with the scene at the root:
 
 ```
 ▾ ◳ conferenceRoom_1                          2
-    ● board #1     detached · 16.9, 0.9, 0.8      [⚓ Attach] 🔓 ✕
-    ● tree #3      copy of demo_street · 4.1, …   [⚓ Attach] 🔓 ✕
+    ● board #1     detached · 16.9, 0.9, 0.8      🔓 ✕
+    ● tree #3      copy of demo_street · 4.1, …   🔓 ✕
 ```
 
 The scene's *own* objects are deliberately not listed: they are in the octree, not in this
@@ -454,8 +465,10 @@ what a bake would change — so if it is empty, the scene on disk is what you se
 
 Each row says where the object came from, because it decides what happens on the way back:
 something **detached** reclaims its original instance id, a **copy** is minted a new one.
-Selecting a row opens the transform controls below it, the same ones the viewport gizmo
-drives.
+Selecting a row (or clicking the object in the viewport) opens its controls in the floating
+card at the viewport's bottom-right: position, rotation, scale, **Attach**, drop to
+surface, duplicate and remove/delete. The dock itself only lists what is loose and holds
+**Attach all** and **Remove all**.
 
 The dock sits collapsed to a single line while there is nothing in it, and opens itself the
 moment something is lifted out of the scene — that is when it has anything to say. After
@@ -563,7 +576,7 @@ built once and shared, so per-class colour edits reach every cloud at the same t
 
 ### Attaching objects to the scene
 
-**Attach** on a row in the Hierarchy dock merges that one object into the scene's octree;
+**Attach** in a selected object's card merges that one object into the scene's octree;
 **Attach all** at the foot of the dock does the lot. Either way it asks first, showing how
 many objects and points are involved, a breakdown by class for a batch, and what the
 operation actually does.
@@ -588,6 +601,8 @@ entry is refreshed rather than orphaned.
 Because each merge rebuilds the octree from the PCD, objects merged by an *earlier* merge
 are carried over automatically — integrating a second object does not discard the first.
 `scene.json` records `baked` and `detached` as the octree's current state, not a history.
+Each rebuild also drops the scene's segmentation and saliency results, since they no longer
+line up with its points; run them again afterwards.
 
 > **This rewrites the cached octree, not your PCD.** Re-converting the scene from its
 > source file afterwards discards the merged objects. `scene.json` records what was
@@ -824,6 +839,11 @@ A few things worth knowing:
   points is bit-identical between positions.
 - **The sweep replies with `logits`, not `probs`**, so the viewer applies the softmax itself
   when it plots a class.
+- **Gradients go through spconv layers in training mode.** In eval mode spconv runs a raw
+  inference kernel that records no autograd, so a SpUNet's saliency used to stop about a
+  voxel past the object. Every gradient-based method (saliency, ablation, feature
+  visualisation) flips only the sparse conv modules to training mode while it runs.
+  BatchNorm stays in eval, so predictions don't change.
 - **Saliency is input × gradient** of the object's mean logit for the chosen class, taken
   with respect to the input features, from one forward and one backward. That is Captum's
   `InputXGradient`, done directly in about fifteen lines rather than wrapping Pointcept's
@@ -859,6 +879,12 @@ its lowest point, all in metres. The other two coordinates, object geometry, col
 normals and background stay fixed. Each axis starts with the scene's bounds and remembers
 its edited range while the scene is open. Z is selected by default.
 
+The second row of the axis picker — **X / Y / Z rotation** — turns the object instead of
+moving it: the range is an angle in degrees (default −180…180) about that axis, through
+the object's bounding-box centre, and 0° is the object as scanned. Its normals turn with
+it, since both colour and normals are model inputs and a turned object with unturned
+normals would be a different object. Hovering a step draws the ghost at that angle.
+
 The result appears as a line chart with a table view beside it, labelled with the axis
 used for that run. Nothing is written to the scene — the octree is read but never rebuilt.
 Sweeps accept 2–256 steps in the controls; explicit API position lists accept 1–256.
@@ -878,8 +904,12 @@ and a `ceteris_paribus` block in the header carrying `direction` (the selected u
 `offsets` along it, `axis`, absolute axis `positions`, and the original XYZ `anchor`.
 The existing `heights` and `base` fields still describe the actual Z coordinates, so
 heights stay constant during X/Y sweeps. Existing services continue to use `direction`
-and `offsets` without changes. The service moves the
-masked points itself and replies with
+and `offsets` without changes. A rotation sweep (`axis` `rx`, `ry` or `rz`) adds a
+`rotation` block — `axis` (unit vector), `angles` in radians, and the world `pivot` —
+and sends all-zero `offsets`, so a service that does not know the block leaves the object
+where it is. The reply must then carry `rotated: true` in its header, otherwise the viewer
+reports that the service does not support rotation rather than plotting a flat curve.
+The service moves the masked points itself and replies with
 
     logits       float32  (S, C, M)   sweep position, class, masked point
 
@@ -906,8 +936,9 @@ For example, `POST /api/scenes/:id/ceteris` accepts:
 Use `positions: [-2, 0, 2]` instead of `range` for explicit coordinates. Omitting `axis`
 defaults to Z; existing `heights: [...]` requests still work for Z. Each result step
 includes `coordinate`, XYZ `position`, XYZ `translation`, signed `offset`, actual
-`height`, and mean probability `value`. The bundled mock uses height alone, so its X/Y
-curves are flat by design; use a trained service to measure spatial sensitivity.
+`height`, XYZ Euler `rotation` in radians, and mean probability `value`. The bundled
+mock uses height alone, so its X/Y curves are flat by design and it refuses rotation
+sweeps; use a trained service to measure spatial sensitivity.
 
 ### Interpretability: ablation (A minus B)
 
@@ -943,10 +974,10 @@ curl -s -X POST -d '{"model":"ptv3-s3dis13"}' http://127.0.0.1:8500/models
 {"model": "ptv3-s3dis13", "num_classes": 13, "class_names": {"0": "ceiling", …}}
 ```
 
-The viewer proxies both as `GET`/`POST /api/inference/models`, and the Segmentation tab
-shows a **Model** dropdown under the endpoint, with a **re-scan** beside it: the catalogue
-is fetched when the tab first opens, which is the wrong moment if the service was not up
-yet, and re-asking also picks up an edited `models.json` without a restart on either side. Each entry names its config, checkpoint and
+The viewer proxies both as `GET`/`POST /api/inference/models`, and the app bar shows a
+**Model** dropdown at its right end, beside the **Endpoint** field, so both are in view from every tab, with a
+**re-scan** beside it: the catalogue is fetched when the page loads, which is the wrong
+moment if the service was not up yet, and re-asking also picks up an edited `models.json` without a restart on either side. Each entry names its config, checkpoint and
 class names:
 
 ```jsonc
@@ -1051,6 +1082,126 @@ Attribution defaults to `both` (geometry and features) for this experiment rathe
 server's `--saliency-input`: removing a point takes away its position as well as its colour,
 and a colour-only ranking measurably did not rank — it was the first version of the table
 above, and the control beat it.
+
+### Interpretability: feature visualisation
+
+What does a class look like to the model? **Visualise** optimises a cloud with Adam to
+maximise one class's mean logit — activation maximisation, with no scene involved at all.
+Pick a class, a lattice size, a number of steps and a sparsity; the result is a cloud you
+can orbit, and the logit before and after. It is the one request that sends no points: the
+service builds the input itself, so the payload is a header and nothing else.
+
+**Geometry is optimised as occupancy, not by moving points.** Moving them cannot work here:
+the backbone turns coordinates into `grid_coord`, then an integer z-order code, then an
+`argsort` — a permutation, which has no derivative with respect to position. So the points
+sit one per voxel of a fixed cube and each carries a learnable occupancy in 0..1 that scales
+its features; shape means which voxels carry weight, and that is differentiable. **Sparsity**
+is the pressure to switch voxels off — at zero every occupancy saturates and the "shape" is
+the whole cube.
+
+**Every mode is selectable in the UI from the *Method* box.** Two of the gradient-free
+ones do not work; they are kept because the negative result is the useful part. Measured on
+LitePT/ScanNet, maximising `chair` from a noise cloud, against a **real** ScanNet chair at
++4.8 … +5.8 mean logit per instance:
+
+| mode | what it does | logit |
+| --- | --- | --- |
+| (default, gradient) | occupancy + colours on a lattice | −3.1 → **+3.1** |
+| `grow` | add 3–5 points beside existing ones, from 10 seeds | −7.54 → **+2.99** |
+| `plane` | the same, but each individual proposes in its own plane | −5.11 → **+4.96** |
+| `shell` | the same, plane made local, interior forbidden | −6.12 → **+4.7 … +6.6** |
+| `prune` | carve neighbourhoods out of a dense cube's boundary | −5.30 → **−0.64** |
+| `search` | (1+1) hill climb on positions and colours | −5.04 → −4.78 |
+| `es` | antithetic NES on positions and colours | never improved |
+
+Moving points fails on dimensionality: 4096 points is ~37k free parameters, and a few
+thousand forward passes is nowhere near what a zeroth-order method needs.
+
+**`grow` is the one that works.** Start from ten points and repeatedly propose three to
+five new ones *in a ball around a point that is already there*, keeping them if the logit
+improved. It reaches +2.99 with 350 points — level with the gradient route, from forward
+passes alone, in 8 seconds.
+
+Locality is the whole of it, and the control says so: widen the proposal radius to cover
+the entire cube, so the new points are no longer neighbours, and the same search ends at
+−6.79. A ~9.8 logit gap between "add beside" and "add anywhere". The radius matters in the
+same direction as for carving — 0.05 m reaches +1.15, 0.10 m reaches +2.99 — and growing
+past a few hundred points stops helping (0.20 m, 1,210 points, +2.66).
+
+**`plane` is `grow` with an oriented proposal.** Plain growth draws its directions over
+the whole sphere, which builds blobs: a run of coplanar additions is astronomically
+unlikely, so flat surfaces never appear. In `plane` each individual of the population
+carries a candidate surface normal, proposes its points in the plane orthogonal to it, and
+lets only *out-of-plane share* of the direction back out of that plane; the winner's normal
+goes into the next round with a small tilt. Setting the share to 1 recovers ordinary
+growth.
+
+It does come out flat. At 400 rounds, population 12, 0.02 m spacing, the ratio of the
+smallest to the largest principal variance is **0.058** for `plane` against **0.366** for
+`grow` — 32 x 22 x 10 cm versus a 15 cm ball — and the logit is no worse (+4.96 against
++4.72). The residual thickness is the plane drifting as the winner's normal tilts from
+round to round, so the result is a gently curved sheet rather than a perfect one. Letting
+any real amount out of the plane undoes it: 0.1 already measures 0.353, which is `grow`.
+
+**`shell` builds a hollow surface, and it buys nothing.** Real objects in these datasets
+are scans: shells, not solids. Voxelised at the model's 0.02 m, a real ScanNet chair has
+**12.5** neighbours within two voxels — what a flat surface sampled on that grid gives,
+π·2² ≈ 12.6 — with a local thickness (λ₃/Σλ) of 0.02…0.11. A cloud from `grow` has **6.9**
+neighbours at thickness 0.19: half-empty *and* three-dimensional. So `shell` adds points
+only at the frontier of the sheet, in the parent's own tangent plane (PCA of its
+neighbours), exactly one spacing away, and refuses a candidate landing where *neighbours
+when full* points already sit. The parent's tangent normal is written into the point's
+`normal` feature, the one place in the whole method where geometry and features agree.
+
+It does what it says and the logit does not care:
+
+| | neighbours | thickness | logit |
+| --- | --- | --- | --- |
+| real chair | 12.5 | 0.024 | +4.8 … +5.8 |
+| `shell`, out-of-plane 0 | 6.6 | **0.000** | **−1.72** |
+| `shell`, out-of-plane 0.25 | 10.3 | 0.124 | +2.47 |
+| `shell`, out-of-plane 0.5 | 12.1 | 0.176 | +4.7 … +6.6 |
+| `grow` | 7.6 | 0.191 | +4.8 … +5.1 |
+
+Two things to read there. With no out-of-plane share the sheet is a *perfect* plane —
+thickness 0.000 — because the PCA normal is self-reinforcing: once flat, the tangent plane
+never tilts and the surface can never fold. A flat patch is a wall, and it scores −1.72.
+Letting enough of the direction out of the plane to fold it (0.5) reaches the real chair's
+neighbour count, the statistic this mode was built to hit, but by then the thickness is
+back in blob territory. Density and hollowness cannot both be had this way.
+
+And across seeds the logit is `grow` again: +6.61 / +4.92 / +4.69 against grow's +4.83 /
++5.09 and plane's +5.28, where the +6.61 run simply grew 334 points to the others' ~145.
+A control explains why there was little to win. Take a real chair and fill its interior
+solid, keeping the shape: #4 goes +4.88 → +3.77, #5 goes +4.44 → +3.07. **Being hollow is
+worth about 1.2 logit**, and constraining the search to guarantee it costs about as much
+as it pays.
+
+Why building beats carving: growth only ever creates neighbourhoods that the previous
+step already approved, so structure accumulates. Carving starts from noise whose local
+neighbourhoods are all wrong and can only delete, never fix them.
+
+**`prune` does something, but less.** It deletes *regions*, not points: pick a point
+on the outside of a dense cube, remove everything within a radius of it, keep the cut if
+the logit improved — carving a stone rather than sieving sand. Deleting scattered points
+buys nothing (an earlier version cut the 10% lowest-scoring points for +0.03), because a
+per-point model reads each voxel's neighbourhood and scattering holes leaves those
+neighbourhoods unchanged. Removing a region changes them, and leaves faces and edges, which
+is what a surface scan is.
+
+The bite has to be big: radius 0.05 m moved nothing, 0.10 m reached −4.96, 0.30 m reached
+−0.64 with 281 of 16,384 points left. And it beats its controls at the small end — a random
+subset of 830 points of the same cube scores −4.04 and a compact ball of 830 scores −4.19,
+against −1.89 carved. At 5,429 points it is the other way round (carved −3.85, randomly
+thinned −2.68), so most of the early gain is just "a sparser cloud scores better"; the
+shape only starts paying once most of the stone is gone. Even so, −0.64 is a long way from
+the gradient route's +3.1 and from a real chair's +4.8.
+
+Two things to read it correctly. A voxel at occupancy 0 is not quite an empty voxel: it is
+still in the sequence the attention runs over, just with null features. And the result of a
+*segmentation* model is a texture, not an object — per-point supervision gives each point a
+logit that depends on its own neighbourhood, so maximising the mean yields locally
+class-like material spread through the cube rather than a silhouette.
 
 ### Interpretability: saliency
 

@@ -7,7 +7,7 @@
 #   tools/serve_pointcept.sh --weight model_best.pth   # from pointcept/weights/
 #   tools/serve_pointcept.sh --config configs/scannet/semseg-pt-v3m1-0-base.py
 #
-# Then set the Segmentation tab's endpoint to http://127.0.0.1:8500/.
+# Then set the app bar's Endpoint to http://127.0.0.1:8500/.
 #
 # The repo is mounted read-only and PYTHONPATH points at *this* checkout of the
 # fork, so the image's own bundled /workspace/Pointcept is shadowed and the code

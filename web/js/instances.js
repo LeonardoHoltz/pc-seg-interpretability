@@ -10,6 +10,7 @@
  */
 import {
   $, el, fmtInt, fmtNum, rgbCss, drawSilhouette, fetchJson, toast, confirmDialog, encId,
+  disposePointCloud,
 } from "./util.js";
 
 export function createInstanceManager({
@@ -47,10 +48,11 @@ export function createInstanceManager({
   });
 
   const api = {};
+  const normals = { on: false, key: null, obj: null, seq: 0 };   // the focus card's normal arrows
   const state = {
     library: null,
     groupBy: "class",       // "class" | "scene"
-    treeOpen: true,         // the scene node in the hierarchy dock
+    treeOpen: true,         // the scene node in the Extra objects dock
     dockFilled: false,      // whether the dock had anything in it last render
     openDatasets: null,     // dataset names whose folder is open
     openScenes: null,       // scene ids whose folder is open; null until first render
@@ -154,8 +156,23 @@ export function createInstanceManager({
   }
 
   // ------------------------------------------------------------ spawning
-  function loadInstance(url, name) {
-    return new Promise((resolve, reject) => {
+  // Class tables of the scenes objects are borrowed from, so a copy can be
+  // coloured by what its class ids mean where it came from.
+  const sourceTables = new Map();
+  function sourceClassTables(sceneId) {
+    if (!sourceTables.has(sceneId)) {
+      sourceTables.set(sceneId, fetchJson(`/api/scenes/${encId(sceneId)}`).then(({ converted: c = {} }) => ({
+        classification: c.classification?.classes ?? [],
+        attrs: Object.fromEntries((c.attributes ?? [])
+          .filter((a) => Array.isArray(a.classes) && typeof a.classes[0] === "object")
+          .map((a) => [a.name, a.classes])),
+      })).catch(() => null));
+    }
+    return sourceTables.get(sceneId);
+  }
+
+  async function loadInstance(url, name, sceneId = null) {
+    const pc = await new Promise((resolve, reject) => {
       let settled = false;
       Potree.loadPointCloud(url, name, (e) => {
         if (settled) return;              // Potree's loader can fire twice
@@ -164,6 +181,9 @@ export function createInstanceManager({
       });
       setTimeout(() => { if (!settled) { settled = true; reject(new Error("instance failed to load")); } }, 30000);
     });
+    // Its class ids index its own scene's table, not this one's.
+    if (sceneId && sceneId !== getSceneInfo()?.id) pc.__pcitSource = await sourceClassTables(sceneId);
+    return pc;
   }
 
   /**
@@ -286,7 +306,7 @@ export function createInstanceManager({
   }
 
   async function spawn(entry, pos, { select = true } = {}) {
-    const pc = await loadInstance(entry.url, `${entry.className} #${entry.id}`);
+    const pc = await loadInstance(entry.url, `${entry.className} #${entry.id}`, entry.sceneId);
     styleInstance(pc);
 
     const item = {
@@ -325,10 +345,12 @@ export function createInstanceManager({
 
   function removeItem(item) {
     if (item.locked) { toast(`${item.entry.className} #${item.entry.id} is locked`, true); return; }
-    viewer.scene.scenePointCloud.remove(item.pointcloud);
-    const i = viewer.scene.pointclouds.indexOf(item.pointcloud);
-    if (i !== -1) viewer.scene.pointclouds.splice(i, 1);
-    if (item.helper) overlayScene.remove(item.helper);
+    disposePointCloud(viewer, item.pointcloud);
+    if (item.helper) {
+      overlayScene.remove(item.helper);
+      item.helper.geometry.dispose();
+      item.helper.material.dispose();
+    }
     const j = state.placed.indexOf(item);
     if (j !== -1) state.placed.splice(j, 1);
     if (state.selected === item) selectItem(null);
@@ -348,6 +370,64 @@ export function createInstanceManager({
 
   /** Drops everything, locked included -- used when a new scene is loaded. */
   api.resetPlaced = () => api.clearPlaced({ force: true });
+
+  /**
+   * What the remove buttons do. A copy placed from the library just goes. One
+   * detached from the scene *is* the object -- it floats back on every load --
+   * so removing it is a delete: confirmed, then recorded on the server.
+   */
+  async function deleteItems(items) {
+    if (items.length === 1 && items[0].locked) { removeItem(items[0]); return; }   // says it is locked
+    items = items.filter((i) => !i.locked);
+    if (items.length === 0) return;
+    const info = getSceneInfo();
+    const detached = items.filter((i) => i.detachedFrom != null);
+    if (detached.length && info) {
+      const one = detached.length === 1;
+      const ok = await confirmDialog({
+        title: one ? "Delete this object" : `Delete ${detached.length} objects`,
+        bodyNode: el("p", "modal-lead",
+          `${detached.map((i) => `${i.entry.className} #${i.entry.id}`).join(", ")} ` +
+          `${one ? "was" : "were"} detached from ${info.name}. Deleting leaves ${one ? "it" : "them"} ` +
+          `out of the scene for good: ${one ? "it" : "they"} will no longer float back when the scene loads.`),
+        note: "Re-converting the scene from its source restores every detached or deleted object.",
+        confirmText: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await fetchJson(`/api/scenes/${encId(info.id)}/detached/delete`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: detached.map((i) => i.detachedFrom) }),
+        });
+      } catch (err) {
+        toast(`Could not delete: ${err.message}`, true);
+        return;
+      }
+      for (const i of detached) {
+        const entry = sceneInstances().find((e) => e.id === i.detachedFrom);
+        if (entry) entry.deleted = true;
+      }
+    }
+    for (const item of items) removeItem(item);
+  }
+
+  // Chained, so the reload a detach triggers and the detach itself never both spawn a copy.
+  let restoring = Promise.resolve();
+  /** Objects detached from the open scene, and not deleted, float again whenever it loads. */
+  api.restoreDetached = () => (restoring = restoring.then(async () => {
+    const info = getSceneInfo();
+    for (const entry of sceneInstances()) {
+      if (!entry.detached || entry.deleted || !entry.url) continue;
+      if (state.placed.some((i) => i.detachedFrom === entry.id)) continue;
+      const item = await spawn(entry, entry.anchor.slice(), { select: false });
+      item.detachedFrom = entry.id;
+      // Another scene opened while this one loaded: the copy belongs to neither.
+      if (getSceneInfo()?.id !== info?.id) { item.locked = false; removeItem(item); return; }
+    }
+    renderObjectTree();
+  }).catch((err) => toast(`Could not bring back detached objects: ${err.message}`, true)));
 
   function selectItem(item) {
     if (item && state.inspecting) clearInspection();
@@ -380,8 +460,8 @@ export function createInstanceManager({
     setHint(`Click to place ${entry.className} #${entry.id} · Shift-click to place several · Esc to cancel`);
 
     try {
-      const pc = await loadInstance(entry.url, `preview ${entry.id}`);
-      if (session.cancelled) return;
+      const pc = await loadInstance(entry.url, `preview ${entry.id}`, entry.sceneId);
+      if (session.cancelled) { disposePointCloud(viewer, pc); return; }
       styleInstance(pc, { preview: true });
       viewer.scene.addPointCloud(pc);
       session.pointcloud = pc;
@@ -403,11 +483,7 @@ export function createInstanceManager({
     setHint(null);
     if (!s) return;
     s.cancelled = true;
-    if (s.pointcloud) {
-      viewer.scene.scenePointCloud.remove(s.pointcloud);
-      const i = viewer.scene.pointclouds.indexOf(s.pointcloud);
-      if (i !== -1) viewer.scene.pointclouds.splice(i, 1);
-    }
+    disposePointCloud(viewer, s.pointcloud);
   }
   api.cancelPlacement = cancelPlacement;
 
@@ -590,7 +666,7 @@ export function createInstanceManager({
     }
 
     if (event.key === "Delete" || event.key === "Backspace") {
-      removeItem(item);
+      deleteItems([item]);
       event.preventDefault();
     } else if (event.key === "d" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -989,20 +1065,15 @@ export function createInstanceManager({
       txt.appendChild(meta);
       row.appendChild(txt);
 
-      const attach = el("button", "chip-btn attach", "⚓ Attach");
-      attach.title = `Merge ${item.entry.className} #${item.entry.id} into ${info.name}`;
-      attach.addEventListener("click", (e) => { e.stopPropagation(); integrate([item]); });
-      row.appendChild(attach);
-
       const lock = el("div", `eye lock${item.locked ? " on" : ""}`, item.locked ? "🔒" : "🔓");
       lock.title = item.locked ? "Unlock (L)" : "Lock in place (L)";
       lock.addEventListener("click", (e) => { e.stopPropagation(); toggleLock(item); });
       row.appendChild(lock);
 
       const del = el("div", "eye", "✕");
-      del.title = item.locked ? "Locked" : "Remove";
+      del.title = item.locked ? "Locked" : (item.detachedFrom != null ? "Delete from the scene" : "Remove");
       if (item.locked) del.classList.add("disabled");
-      del.addEventListener("click", (e) => { e.stopPropagation(); removeItem(item); });
+      del.addEventListener("click", (e) => { e.stopPropagation(); deleteItems([item]); });
       row.appendChild(del);
 
       row.addEventListener("click", () => selectItem(item));
@@ -1011,62 +1082,151 @@ export function createInstanceManager({
   }
   api.renderObjectTree = renderObjectTree;
   /** Re-renders the panels that depend on which scene is open. */
-  api.refreshView = () => { renderLibrary(); renderObjectTree(); renderTransformPanel(); };
+  // Called when the octree (re)loads, so normal arrows are refetched for the new points.
+  api.refreshView = () => { clearNormalArrows(); sourceTables.clear(); renderLibrary(); renderObjectTree(); renderTransformPanel(); };
 
-  function renderTransformPanel() {
-    const host = $("#transform-content");
-    if (!host) return;
-    host.innerHTML = "";
-    const item = state.selected;
+  // ------------------------------------------- floating focus card + normals
+  const NORMAL_COLOR = 0xffd24a;
 
-    if (!item) {
-      if (state.inspecting) {
-        const entry = state.inspecting.entry;
-        const head = el("div", "transform-head");
-        const dot = el("span", "lib-dot");
-        dot.style.background = rgbCss(entry.classColor);
-        head.appendChild(dot);
-        const nm = el("span", "lib-name", `${entry.className} #${entry.id}`);
-        nm.style.flex = "1";
-        head.appendChild(nm);
-        host.appendChild(head);
+  function clearNormalArrows() {
+    if (normals.obj) {
+      overlayScene.remove(normals.obj);
+      normals.obj.geometry.dispose();
+      normals.obj.material.dispose();
+      normals.obj = null;
+    }
+    normals.key = null;
+  }
 
-        const dl = el("dl", "kv");
-        for (const [k, v] of [
-          ["points", fmtInt(entry.points)],
-          ["size", entry.size.map((n) => n.toFixed(2)).join(" × ") + " m"],
-          ["position", entry.anchor.map((n) => n.toFixed(1)).join(", ")],
-          ["class", entry.className],
-        ]) {
-          dl.appendChild(el("dt", null, k));
-          dl.appendChild(el("dd", null, String(v)));
-        }
-        host.appendChild(dl);
-
-        const row = el("div", "btn-row");
-        row.style.marginTop = "10px";
-        if (!entry.background) {
-          const detach = el("button", "btn small", "✂ Detach from scene");
-          detach.addEventListener("click", () => detachInstance(entry));
-          row.appendChild(detach);
-        }
-        const stop = el("button", "btn small", "Clear");
-        stop.addEventListener("click", () => { clearInspection(); renderTransformPanel(); });
-        row.appendChild(stop);
-        host.appendChild(row);
-
-        host.appendChild(el("div", "note", entry.background
-          ? "This is a backdrop — it spans most of the scene, so it is kept for " +
-            "inspection only and cannot be placed or detached."
-          : "This object is part of the scene. Detaching rebuilds the scene without it " +
-            "and hands you a movable copy."));
-        return;
-      }
-      host.appendChild(el("div", "empty-note",
-        "Select a placed object to move it, or click one in the viewport."));
+  /** Draws normal arrows on a few points of whatever is in focus: the inspected object, else the scene. */
+  async function syncNormals() {
+    const info = getSceneInfo();
+    const entry = state.inspecting?.entry;
+    const key = normals.on && info ? `${info.id}|${entry?.id ?? ""}` : null;
+    if (key === normals.key) return;
+    clearNormalArrows();
+    if (!key) return;
+    normals.key = key;
+    const seq = ++normals.seq;
+    let data;
+    try {
+      data = await fetchJson(`/api/scenes/${encId(info.id)}/normals?` +
+        (entry ? `instance=${entry.id}&n=200` : "n=700"));
+    } catch (err) {
+      if (seq !== normals.seq) return;
+      normals.on = false; normals.key = null;
+      toast(`No normals to show: ${err.message}`, true);
+      renderFocusCard();
       return;
     }
+    if (seq !== normals.seq) return;
+    // Arrow length scales with what is in focus: a mug wants shorter ones than a room.
+    const extent = entry ? Math.max(...entry.size) : 4;
+    const L = Math.min(0.3, Math.max(0.04, extent * 0.1));
+    const v = [];
+    for (const [x, y, z, nx0, ny0, nz0] of data.points) {
+      const len = Math.hypot(nx0, ny0, nz0);
+      if (!(len > 1e-6)) continue;
+      const nx = nx0 / len, ny = ny0 / len, nz = nz0 / len;
+      const tx = x + nx * L, ty = y + ny * L, tz = z + nz * L;
+      // A perpendicular for the two barbs of the head.
+      let [ux, uy, uz] = Math.abs(nz) < 0.9 ? [-ny, nx, 0] : [0, -nz, ny];
+      const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+      const bx = tx - nx * L * 0.3, by = ty - ny * L * 0.3, bz = tz - nz * L * 0.3;
+      const w = L * 0.15;
+      v.push(x, y, z, tx, ty, tz,
+        tx, ty, tz, bx + ux * w, by + uy * w, bz + uz * w,
+        tx, ty, tz, bx - ux * w, by - uy * w, bz - uz * w);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(v), 3));
+    normals.obj = styleOutline(new LineSegments(geometry, new LineMaterial({ color: NORMAL_COLOR })), NORMAL_COLOR);
+    overlayScene.add(normals.obj);
+  }
 
+  /** Bottom-right of the viewport: the inspected object, or the scene when nothing is. */
+  function renderFocusCard() {
+    const host = $("#focus-card");
+    if (!host) return;
+    host.innerHTML = "";
+    const info = getSceneInfo();
+    host.classList.toggle("visible", Boolean(info));
+    syncNormals();
+    if (!info) return;
+
+    const normalsRow = () => {
+      const label = el("label", "check-row");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = normals.on;
+      box.addEventListener("change", () => { normals.on = box.checked; syncNormals(); });
+      label.appendChild(box);
+      label.appendChild(document.createTextNode(" Show normals"));
+      label.title = "Arrows along the surface normal at a few of its points";
+      return label;
+    };
+
+    if (state.selected) { renderItemPanel(host, state.selected, info); return; }
+
+    if (!state.inspecting) {
+      const head = el("div", "transform-head");
+      head.appendChild(el("span", "lib-name", info.name));
+      host.appendChild(head);
+      host.appendChild(normalsRow());
+      host.appendChild(el("div", "note", "Click an object in the scene for its details."));
+      return;
+    }
+    const entry = state.inspecting.entry;
+    const head = el("div", "transform-head");
+    const dot = el("span", "lib-dot");
+    dot.style.background = rgbCss(entry.classColor);
+    head.appendChild(dot);
+    const nm = el("span", "lib-name", `${entry.className} #${entry.id}`);
+    nm.style.flex = "1";
+    head.appendChild(nm);
+    host.appendChild(head);
+
+    const dl = el("dl", "kv");
+    const pct = (x) => `${(x * 100).toFixed(1)}%`;
+    const pred = getSceneInfo()?.prediction?.instances?.[entry.id];
+    for (const [k, v] of [
+      ["points", fmtInt(entry.points)],
+      ["size", entry.size.map((n) => n.toFixed(2)).join(" × ") + " m"],
+      ["position", entry.anchor.map((n) => n.toFixed(1)).join(", ")],
+      ["GT class", entry.className],
+      ...(pred ? [["predicted", `${pred.predicted} (${pct(pred.share)} of points)`]] : []),
+      ...(pred?.top ? pred.top.map((t, i) => [i ? "" : "top 3 (mean p)", `${t.name} ${pct(t.p)}`]) : []),
+    ]) {
+      dl.appendChild(el("dt", null, k));
+      dl.appendChild(el("dd", null, String(v)));
+    }
+    host.appendChild(dl);
+
+    const row = el("div", "btn-row");
+    row.style.marginTop = "10px";
+    if (!entry.background) {
+      const detach = el("button", "btn small", "✂ Detach from scene");
+      detach.addEventListener("click", () => detachInstance(entry));
+      row.appendChild(detach);
+    }
+    const stop = el("button", "btn small", "Clear");
+    stop.addEventListener("click", () => { clearInspection(); renderTransformPanel(); renderObjectTree(); });
+    row.appendChild(stop);
+    host.appendChild(normalsRow());
+    host.appendChild(row);
+
+    if (entry.background) {
+      host.appendChild(el("div", "note", "This is a backdrop — it spans most of the scene, " +
+        "so it is kept for inspection only and cannot be placed or detached."));
+    }
+  }
+  api.renderFocusCard = renderFocusCard;
+
+  // Everything about one object lives in the floating focus card.
+  function renderTransformPanel() { renderFocusCard(); }
+
+  /** A selected loose object: move it, attach it, or get rid of it. */
+  function renderItemPanel(host, item, info) {
     const title = el("div", "transform-head");
     const dot = el("span", "lib-dot");
     dot.style.background = rgbCss(item.entry.classColor);
@@ -1081,6 +1241,11 @@ export function createInstanceManager({
     lockBtn.addEventListener("click", () => toggleLock(item));
     title.appendChild(lockBtn);
     host.appendChild(title);
+
+    // Where it came from decides what Attach does with its id.
+    host.appendChild(el("div", "lib-meta", item.detachedFrom != null
+      ? `Detached from ${info.name}. Attach puts it back with its original id.`
+      : `Copy from ${item.entry.sceneName}. Attach gives it a new instance id.`));
 
     if (item.locked) {
       host.appendChild(el("div", "note locked-note",
@@ -1138,6 +1303,11 @@ export function createInstanceManager({
 
     const row = el("div", "btn-row");
     row.style.marginTop = "8px";
+    const attachBtn = el("button", "btn small primary", "⚓ Attach");
+    attachBtn.title = `Merge ${item.entry.className} #${item.entry.id} into ${info.name}`;
+    attachBtn.addEventListener("click", () => integrate([item]));
+    row.appendChild(attachBtn);
+
     const dropBtn = el("button", "btn small", "Drop to surface");
     dropBtn.title = "Sit the object on whatever is directly beneath it";
     dropBtn.disabled = item.locked;
@@ -1148,9 +1318,9 @@ export function createInstanceManager({
     dupBtn.addEventListener("click", () => duplicate(item));
     row.appendChild(dupBtn);
 
-    const delBtn = el("button", "btn small", "Remove");
+    const delBtn = el("button", "btn small", item.detachedFrom != null ? "Delete" : "Remove");
     delBtn.disabled = item.locked;
-    delBtn.addEventListener("click", () => removeItem(item));
+    delBtn.addEventListener("click", () => deleteItems([item]));
     row.appendChild(delBtn);
     host.appendChild(row);
 
@@ -1261,11 +1431,9 @@ export function createInstanceManager({
       if (!started.cached) await waitForJob(started.jobId);
       if (item.scale !== wanted) { item.busy = false; setHint(null); return; }  // moved on
 
-      const pc = await loadInstance(started.url, `${item.entry.className} #${item.entry.id}`);
+      const pc = await loadInstance(started.url, `${item.entry.className} #${item.entry.id}`, item.entry.sceneId);
       // Swap the geometry, keeping position, rotation and the logical scale.
-      viewer.scene.scenePointCloud.remove(item.pointcloud);
-      const idx = viewer.scene.pointclouds.indexOf(item.pointcloud);
-      if (idx !== -1) viewer.scene.pointclouds.splice(idx, 1);
+      disposePointCloud(viewer, item.pointcloud);
 
       item.pointcloud = pc;
       item.bakedScale = wanted;
@@ -1317,6 +1485,7 @@ export function createInstanceManager({
   function disposeGhost() {
     if (!ghost) return;
     detachGhost();
+    disposePointCloud(viewer, ghost.pointcloud);
     if (ghost.helper) {
       ghost.helper.geometry.dispose();
       ghost.helper.material.dispose();
@@ -1335,12 +1504,14 @@ export function createInstanceManager({
     ghost.shown = false;
   }
 
-  function placeGhost(pos) {
+  // `rot` is XYZ Euler radians; a rotation sweep turns about one axis only, so
+  // the order is moot. The anchor lands on `pos` either way.
+  function placeGhost(pos, rot = [0, 0, 0]) {
     if (!ghost?.pointcloud) return;
     const pc = ghost.pointcloud;
     const [ax, ay, az] = ghost.entry.anchorLocal ?? [0, 0, 0];
     pc.position.set(0, 0, 0);
-    pc.rotation.set(0, 0, 0);
+    pc.rotation.set(rot[0], rot[1], rot[2]);
     pc.scale.set(1, 1, 1);
     pc.updateMatrix();
     // Same anchor compensation as a placed object: the octree's origin is the
@@ -1352,6 +1523,7 @@ export function createInstanceManager({
 
     if (ghost.helper) {
       ghost.helper.position.set(pos[0], pos[1], pos[2]);
+      ghost.helper.rotation.set(rot[0], rot[1], rot[2]);
       ghost.helper.updateMatrixWorld(true);
     }
   }
@@ -1368,30 +1540,31 @@ export function createInstanceManager({
 
     let pc;
     try {
-      pc = await loadInstance(entry.url, `ghost ${entry.id}`);
+      pc = await loadInstance(entry.url, `ghost ${entry.id}`, entry.sceneId);
     } catch {
       if (ghost?.token === token) ghost = null;
       return;
     }
-    if (!ghost || ghost.token !== token) return;   // superseded while loading
+    if (!ghost || ghost.token !== token) { disposePointCloud(viewer, pc); return; }   // superseded while loading
 
     ghost.pointcloud = pc;
     ghost.helper = makeHelper(
       { size: entry.size, footprint: entry.footprint }, HIGHLIGHT_GHOST);
-    if (ghost.pending) api.showGhost(entry, ghost.pending);
+    if (ghost.pending) api.showGhost(entry, ghost.pending, ghost.pendingRot);
   };
 
-  api.showGhost = async function showGhost(entry, pos) {
+  api.showGhost = async function showGhost(entry, pos, rot) {
     if (!entry?.url) return;
     const key = `${entry.sceneId}#${entry.id}`;
 
     if (!ghost || ghost.key !== key) {
       const loading = api.preloadGhost(entry);
-      if (ghost) ghost.pending = pos;
+      if (ghost) { ghost.pending = pos; ghost.pendingRot = rot; }
       await loading;
       if (!ghost || ghost.key !== key || !ghost.pointcloud) return;
     }
     ghost.pending = pos;
+    ghost.pendingRot = rot;
     if (!ghost.pointcloud) return;                // still loading; it will land
 
     if (!ghost.shown) {
@@ -1400,7 +1573,7 @@ export function createInstanceManager({
       if (ghost.helper) overlayScene.add(ghost.helper);
       ghost.shown = true;
     }
-    placeGhost(pos);
+    placeGhost(pos, rot);
   };
 
   /** Takes the ghost out of the scene but keeps it loaded for the next hover. */
@@ -1507,13 +1680,14 @@ export function createInstanceManager({
       `${entry.className} #${entry.id} (${fmtInt(entry.points)} points) will be removed from ` +
       `${info.name} and handed to you as a movable object.`));
     body.appendChild(el("p", "modal-lead",
-      "Move it wherever you like, then Attach it in the Hierarchy dock to put it back. " +
-      "Removing it without attaching leaves the scene without it."));
+      "Move it wherever you like, then Attach it from its card (or Attach all under Extra objects). " +
+      "Until then it floats loose, back at its original spot whenever the scene opens; delete it to drop it for good."));
 
     const ok = await confirmDialog({
       title: "Detach object from the scene",
       bodyNode: body,
-      note: "This rebuilds the scene's cached octree. Re-converting the scene from its PCD " +
+      note: "This rebuilds the scene's cached octree and drops its segmentation and saliency " +
+            "results, which no longer match its points. Re-converting the scene from its source " +
             "restores every detached object.",
       confirmText: "Detach",
     });
@@ -1524,12 +1698,12 @@ export function createInstanceManager({
     try {
       const scene = await runBake(info.id, [], [entry.id]);
       if (reloadScene) await reloadScene(scene);
+      // The reload floats every detached object back; this one included.
+      await api.restoreDetached();
       setHint(null);
-      // The scene reload clears placed objects, so put the copy in afterwards.
-      const item = await spawn(entry, entry.anchor.slice());
-      item.detachedFrom = entry.id;
-      renderObjectTree();
-      toast(`Detached ${entry.className} #${entry.id} — drag to move it`);
+      const item = state.placed.find((i) => i.detachedFrom === entry.id);
+      if (item) selectItem(item);
+      toast(`Detached ${entry.className} #${entry.id} — drag to move it.` + droppedNote(scene));
     } catch (err) {
       setHint(null);
       toast(`Detach failed: ${err.message}`, true);
@@ -1625,9 +1799,9 @@ export function createInstanceManager({
       // position, scale and lock across the reload.
       for (const item of items.slice()) { item.locked = false; removeItem(item); }
       setHint(null);
-      toast(one
-        ? `${one.entry.className} #${one.entry.id} attached to ${scene.name}`
-        : `${placements.length} objects attached to ${scene.name}`);
+      toast((one
+        ? `${one.entry.className} #${one.entry.id} attached to ${scene.name}.`
+        : `${placements.length} objects attached to ${scene.name}.`) + droppedNote(scene));
       if (reloadScene) await reloadScene(scene);
     } catch (err) {
       setHint(null);
@@ -1647,6 +1821,11 @@ export function createInstanceManager({
     state.highlightStyle = style;
     rebuildHighlights();
   };
+
+  /** A bake drops analysis fields it cannot carry over; say so rather than lose them quietly. */
+  const droppedNote = (scene) => (scene?.droppedAnalysis?.length
+    ? ` Its predictions and saliency (${scene.droppedAnalysis.join(", ")}) no longer match the `
+      + "scene and were removed; run them again." : "");
 
   function runBake(sceneId, placements, exclude = []) {
     return new Promise((resolve, reject) => {
@@ -1693,7 +1872,7 @@ export function createInstanceManager({
   $("#hierarchy-head")?.addEventListener("click", () => {
     $("#hierarchy-dock").classList.toggle("collapsed");
   });
-  $("#clear-placed")?.addEventListener("click", () => api.clearPlaced());
+  $("#clear-placed")?.addEventListener("click", () => deleteItems(state.placed.slice()));
   $("#integrate-placed")?.addEventListener("click", () => integrate());
 
   renderObjectTree();

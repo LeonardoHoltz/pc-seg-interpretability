@@ -37,6 +37,15 @@ export function createSegmentation({
     // The service's own catalogue of loadable models.
     models: { list: null, active: null, classNames: null, switching: false, error: null },
     sal: { running: false, status: "", method: "input_x_gradient" },
+    // Activation maximisation: no scene, no object -- just a class.
+    fv: { running: false, status: "", classValue: null, mode: "occupancy",
+          side: 16, steps: 300, sparsity: 0.5,
+          seeds: 10, add: 4, radius: 0.02, growPop: 12, growSteps: 400, jitter: 0, saturation: 12, shellJitter: 0.5,
+          points: 8192, pruneRadius: 0.30, keepFloor: 0.05, pruneSteps: 600,
+          sigma: 0.05, fraction: 0.05, population: 20, lr: 2.0, esSteps: 100,
+          result: null, yaw: 0.6, pitch: 0.35,
+          // Drawing only: changing these redraws, it never re-runs.
+          dot: 2.5, threshold: 0.5 },
     // The ablation experiment: two class heatmaps, their difference, and the
     // object re-segmented without the points at the top of it.
     abl: {
@@ -56,6 +65,20 @@ export function createSegmentation({
 
   const api = { state };
 
+  // The endpoint field lives in the app bar, so it is wired once, not per render.
+  const endpointInput = $("#endpoint-input");
+  if (endpointInput) {
+    endpointInput.value = state.endpoint;
+    endpointInput.addEventListener("change", () => {
+      state.endpoint = endpointInput.value.trim();
+      try { localStorage.setItem(ENDPOINT_KEY, state.endpoint); } catch { /* ignore */ }
+      // Marked as asking straight away; loadModels clears it either way.
+      state.models = { list: null, active: null, classNames: null, switching: true, error: null };
+      render();
+      loadModels();
+    });
+  }
+
   // The default endpoint lives in config/app.json, not here, so the deployment
   // decides where the service is. A value the user typed is theirs and always
   // wins; this only fills an empty field, and re-renders if the tab is already
@@ -63,12 +86,16 @@ export function createSegmentation({
   fetchJson("/api/config").then((cfg) => {
     if (!state.endpoint && cfg?.inference?.endpoint) {
       state.endpoint = cfg.inference.endpoint;
+      if (endpointInput) endpointInput.value = state.endpoint;
       if ($("#segmentation-body")?.childElementCount) render();
     }
-  }).catch(() => { /* the field is editable; a default is a convenience */ });
+  }).catch(() => { /* the field is editable; a default is a convenience */ })
+    // The model picker lives in the app bar, so ask for the catalogue up front.
+    .finally(() => { if (state.models.list === null) loadModels(); });
 
   // ---------------------------------------------------------------- render
   function render() {
+    renderModels();
     const host = $("#segmentation-body");
     if (!host) return;
     onHoverEnd?.();
@@ -81,29 +108,6 @@ export function createSegmentation({
       return;
     }
 
-    // --- endpoint ---
-    const epCtl = el("div", "ctl");
-    const epLabel = el("label");
-    epLabel.appendChild(el("span", null, "Inference endpoint"));
-    epCtl.appendChild(epLabel);
-    const ep = el("input");
-    ep.type = "text";
-    ep.className = "text-input";
-    ep.placeholder = "http://host:port/segment";
-    ep.value = state.endpoint;
-    ep.spellcheck = false;
-    ep.addEventListener("change", () => {
-      state.endpoint = ep.value.trim();
-      try { localStorage.setItem(ENDPOINT_KEY, state.endpoint); } catch { /* ignore */ }
-      state.models = { list: null, active: null, classNames: null, switching: false, error: null };
-      loadModels();
-    });
-    epCtl.appendChild(ep);
-    host.appendChild(epCtl);
-    host.appendChild(el("div", "lib-meta",
-      "The server posts the points there and waits for the labels."));
-
-    renderModels(host);
 
     // --- what will be sent ---
     const head = el("div", "seg-head");
@@ -241,17 +245,22 @@ export function createSegmentation({
   api.renderInterpretability = renderInterpretability;
 
   // ------------------------------------------------- ceteris paribus panel
-  const axisLabel = (axis) => axis === "z" ? "Z height" : `${axis.toUpperCase()} position`;
+  const axisLabel = (axis) => axis.startsWith("r") ? `${axis.at(-1).toUpperCase()} rotation`
+    : axis === "z" ? "Z height" : `${axis.toUpperCase()} position`;
+  // Translations sweep metres, rotations degrees.
+  const axisUnit = (axis) => (axis?.startsWith("r") ? "°" : "m");
   const sweepCoordinate = (step) => step.coordinate ?? step.height;
 
   function previewStep(result, step) {
     if (result.scene !== getSceneInfo()?.id) return;
     onHoverStep?.({
       instanceId: result.instanceId, translation: step.translation, height: step.height,
+      rotation: step.rotation,
     });
   }
 
   function sweepRange(info, axis) {
+    if (axis.startsWith("r")) return state.cp.ranges[axis] ??= { min: -180, max: 180 };
     const a = ["x", "y", "z"].indexOf(axis);
     return state.cp.ranges[axis] ??= {
       min: info?.tightBoundingBox?.min[a] ?? 0,
@@ -270,6 +279,7 @@ export function createSegmentation({
   function drawChart(host, result) {
     const steps = result.steps;
     const label = axisLabel(result.axis ?? "z");
+    const unit = axisUnit(result.axis);
     const W = Math.max(240, host.clientWidth || 292);
     const H = 190;
     const m = { top: 14, right: 12, bottom: 30, left: 40 };
@@ -318,7 +328,7 @@ export function createSegmentation({
     }
     root.appendChild(svg("text", {
       x: m.left + iw / 2, y: H - 0.5, "text-anchor": "middle", class: "cp-axis",
-    }, `${label} (m)`));
+    }, `${label} (${unit})`));
 
     // baseline
     root.appendChild(svg("line", {
@@ -377,7 +387,7 @@ export function createSegmentation({
       crosshair.setAttribute("x2", px(sweepCoordinate(best)));
       crosshair.setAttribute("opacity", 1);
       tip.style.display = "";
-      tip.textContent = `${label}: ${sweepCoordinate(best).toFixed(2)} m · ${best.value.toFixed(3)}`;
+      tip.textContent = `${label}: ${sweepCoordinate(best).toFixed(2)} ${unit} · ${best.value.toFixed(3)}`;
       const tipWidth = tip.offsetWidth;
       tip.style.left = `${Math.max(0, Math.min((px(sweepCoordinate(best)) / W) * box.width - tipWidth / 2, box.width - tipWidth))}px`;
       tip.style.top = `${(py(best.value) / H) * box.height - 30}px`;
@@ -404,7 +414,7 @@ export function createSegmentation({
   function drawTable(host, result) {
     const table = el("table", "cp-table");
     const head = el("tr");
-    head.appendChild(el("th", null, `${axisLabel(result.axis ?? "z")} (m)`));
+    head.appendChild(el("th", null, `${axisLabel(result.axis ?? "z")} (${axisUnit(result.axis)})`));
     head.appendChild(el("th", null, "mean probability"));
     table.appendChild(head);
     for (const s of result.steps) {
@@ -533,8 +543,8 @@ export function createSegmentation({
     const cpBlock = el("div", "seg-block");
     cpBlock.appendChild(el("div", "seg-head-plain", "Ceteris paribus"));
     cpBlock.appendChild(el("div", "lib-meta",
-      "Move the object along X, Y or Z while holding the other two coordinates " +
-      "and the rest of the scene fixed."));
+      "Move the object along X, Y or Z, or turn it about one of them, while " +
+      "holding everything else in the scene fixed."));
     collapsible(cpBlock);
     host.appendChild(cpBlock);
 
@@ -542,25 +552,31 @@ export function createSegmentation({
     const axisTitle = el("label");
     axisTitle.appendChild(el("span", null, "Sweep axis"));
     axisCtl.appendChild(axisTitle);
-    const axes = el("div", "segmented");
-    for (const axis of ["x", "y", "z"]) {
-      const b = el("button", cp.axis === axis ? "on" : "", axisLabel(axis));
-      b.setAttribute("aria-pressed", String(cp.axis === axis));
-      b.disabled = cp.running;
-      b.addEventListener("click", () => { cp.axis = axis; render(); });
-      axes.appendChild(b);
+    // Two rows: translations, then rotations about the same three axes.
+    for (const row of [["x", "y", "z"], ["rx", "ry", "rz"]]) {
+      const axes = el("div", "segmented");
+      for (const axis of row) {
+        const b = el("button", cp.axis === axis ? "on" : "", axisLabel(axis));
+        b.setAttribute("aria-pressed", String(cp.axis === axis));
+        b.disabled = cp.running;
+        b.addEventListener("click", () => { cp.axis = axis; render(); });
+        axes.appendChild(b);
+      }
+      axisCtl.appendChild(axes);
     }
-    axisCtl.appendChild(axes);
     cpBlock.appendChild(axisCtl);
-    cpBlock.appendChild(el("div", "lib-meta", cp.axis === "z"
-      ? "Absolute height of the object's base in metres; X and Y stay fixed."
-      : `Absolute ${cp.axis.toUpperCase()} coordinate of the object's footprint centre in metres; `
-        + `${cp.axis === "x" ? "Y" : "X"} and Z stay fixed.`));
+    cpBlock.appendChild(el("div", "lib-meta", cp.axis.startsWith("r")
+      ? `Angle in degrees about ${cp.axis.at(-1).toUpperCase()}, through the object's `
+        + "bounding-box centre; its normals turn with it. 0° is the object as scanned."
+      : cp.axis === "z"
+        ? "Absolute height of the object's base in metres; X and Y stay fixed."
+        : `Absolute ${cp.axis.toUpperCase()} coordinate of the object's footprint centre in metres; `
+          + `${cp.axis === "x" ? "Y" : "X"} and Z stay fixed.`));
 
     const range = sweepRange(info, cp.axis);
     const rangeCtl = el("div", "ctl");
     const rangeLabel = el("label");
-    rangeLabel.appendChild(el("span", null, `${axisLabel(cp.axis)} sweep (m)`));
+    rangeLabel.appendChild(el("span", null, `${axisLabel(cp.axis)} sweep (${axisUnit(cp.axis)})`));
     rangeCtl.appendChild(rangeLabel);
     const row = el("div", "xyz cp-range");
     for (const [key, caption] of [["min", "from"], ["max", "to"], ["steps", "steps"]]) {
@@ -568,7 +584,7 @@ export function createSegmentation({
       cell.appendChild(el("span", null, caption));
       const input = el("input");
       input.type = "number";
-      input.step = key === "steps" ? "1" : "0.1";
+      input.step = key === "steps" ? "1" : cp.axis.startsWith("r") ? "15" : "0.1";
       input.disabled = cp.running;
       if (key === "steps") { input.min = "2"; input.max = "256"; }
       input.value = String(key === "steps" ? cp.steps : range[key]);
@@ -616,11 +632,12 @@ export function createSegmentation({
       // Fetch the object's cloud now so the first hover has nothing to wait for.
       onPreload?.({ instanceId: r.instanceId });
       cpBlock.appendChild(el("div", "lib-meta",
-        "Hover a point to see the object at that height, drawn translucent in the scene."));
+        "Hover a point to see the object at that step, drawn translucent in the scene."));
     }
 
     renderSaliency(host);
     renderAblation(host);
+    renderFeatureViz(host);
   }
 
   const openBlocks = new Set();
@@ -899,6 +916,333 @@ export function createSegmentation({
     return wrap;
   }
 
+  /**
+   * Feature visualisation: what the model wants a class to look like.
+   *
+   * Unlike everything else in this tab there is no scene and no object -- the
+   * service starts from noise and optimises a cloud to maximise one logit.
+   */
+  /**
+   * The ways of building a maximal cloud, and what each one is worth.
+   *
+   * Only the first two get anywhere; the rest are kept because the comparison
+   * is the point, and because a method that fails tells you what the model
+   * actually reads. Numbers are mean `chair` logit on LitePT/ScanNet, against a
+   * real ScanNet chair at +4.8 to +5.8.
+   */
+  const FV_MODES = {
+    occupancy: "occupancy on a lattice (gradient)",
+    grow: "grow from seeds (no gradient)",
+    plane: "grow on a surface (no gradient)",
+    shell: "grow a hollow shell (no gradient)",
+    prune: "carve a dense cube (no gradient)",
+    search: "hill climb on positions (no gradient)",
+    es: "evolution strategy (no gradient)",
+  };
+
+  const FV_NOTES = {
+    occupancy:
+      "Points sit one per voxel of a fixed cube; a learnable occupancy and their colours "
+      + "are optimised by gradient. Positions never move — the backbone reads them only "
+      + "through an integer voxel index. Reaches about +3.1.",
+    grow:
+      "Starts from a few points and adds neighbours of what is already there, keeping an "
+      + "addition when it raises the logit. Locality is the whole trick: proposing points "
+      + "anywhere instead ends at −6.8 against +3.0 here. Population > 1 makes it a "
+      + "(1, λ) evolution strategy: that many different sets of new points per round, best "
+      + "one kept. Seeds start in one cluster, so the cloud grows as a single body. "
+      + "Reaches +4.9, which is a real ScanNet chair.",
+    plane:
+      "The same growth, but each individual carries a candidate surface normal and "
+      + "proposes its points in that plane, letting only a little of the direction out of "
+      + "it. The winner's normal passes to the next round, tilted. Plain growth draws "
+      + "directions over the whole sphere, so it builds blobs and never flat surfaces; "
+      + "this makes a plane reachable. Raise the out-of-plane share to go back to a solid.",
+    shell:
+      "The same, with the plane made local — which is what a scanned object is. A real "
+      + "ScanNet chair at the model's 0.02 m has 12.5 neighbours within two voxels, what a "
+      + "flat surface on that grid gives; a grown blob has 6.9, half-empty and "
+      + "three-dimensional. So points are added only at the frontier, in their parent's own "
+      + "tangent plane, one spacing away, and thrown away where the neighbourhood is already "
+      + "full. The parent's normal goes into the point's normal feature, so geometry and "
+      + "features agree for once. Keep some out-of-plane share: at 0 the tangent plane is "
+      + "self-reinforcing, the sheet can never fold, and a perfectly flat patch is a wall "
+      + "(−1.7). At 0.5 it reaches the real chair's neighbour count — but by then it is as "
+      + "thick as a blob, and the logit is plain growth again.",
+    prune:
+      "Carves neighbourhoods out of the boundary of a dense noise cube. Works only once "
+      + "most of the cube is gone, and tops out around −0.6: deleting cannot fix a local "
+      + "neighbourhood, only remove it.",
+    search:
+      "A (1+1) hill climb jittering positions and colours. Stalls near −4.8: a few thousand "
+      + "forward passes is nothing against ~37k free parameters.",
+    es:
+      "Antithetic NES over positions and colours. Never improved at this budget — the step "
+      + "either falls below one voxel and changes nothing, or blows the cloud apart.",
+  };
+
+  const FV_SLIDERS = {
+    // Side, not a point count: the lattice is side³, and asking for a count only
+    // to round it to the nearest cube was a way to be surprised.
+    occupancy: [["side", "Lattice side", 8, 64, 2],
+                ["steps", "Optimiser steps", 50, 1500, 50],
+                // Without pressure to switch voxels off, every occupancy
+                // saturates at 1 and the "shape" is the whole cube.
+                ["sparsity", "Sparsity", 0, 3, 0.1]],
+    grow: [["seeds", "Seed points", 2, 64, 1],
+           ["add", "Added per round", 1, 16, 1],
+           ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+           ["growPop", "Population", 1, 32, 1],
+           ["growSteps", "Rounds", 100, 3000, 100]],
+    plane: [["seeds", "Seed points", 2, 64, 1],
+            ["add", "Added per round", 1, 16, 1],
+            ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+            ["growPop", "Population", 1, 32, 1],
+            ["jitter", "Out-of-plane share", 0, 1, 0.05],
+            ["growSteps", "Rounds", 100, 3000, 100]],
+    shell: [["seeds", "Seed points", 2, 64, 1],
+            ["add", "Added per round", 1, 16, 1],
+            ["radius", "Minimum spacing (m)", 0.005, 0.2, 0.005],
+            ["growPop", "Population", 1, 32, 1],
+            ["saturation", "Neighbours when full", 4, 24, 1],
+            ["shellJitter", "Out-of-plane share", 0, 1, 0.05],
+            ["growSteps", "Rounds", 100, 3000, 100]],
+    prune: [["points", "Starting points", 2048, 32768, 1024],
+            ["pruneRadius", "Bite radius (m)", 0.05, 0.5, 0.01],
+            ["keepFloor", "Keep at least", 0.01, 0.5, 0.01],
+            ["pruneSteps", "Rounds", 100, 2000, 100]],
+    search: [["points", "Points", 1024, 16384, 1024],
+             ["steps", "Rounds", 100, 2000, 100],
+             ["sigma", "Jitter (m)", 0.01, 0.3, 0.01],
+             ["fraction", "Fraction moved", 0.01, 1, 0.01]],
+    es: [["points", "Points", 1024, 16384, 1024],
+         ["esSteps", "Rounds", 50, 500, 50],
+         ["sigma", "Probe sigma (m)", 0.01, 0.3, 0.01],
+         ["population", "Population", 4, 64, 2],
+         ["lr", "Step", 0.1, 20, 0.1]],
+  };
+
+  /** What each mode sends; the service defaults the rest. */
+  function fvPayload(fv) {
+    const base = { classValue: fv.classValue, mode: fv.mode };
+    if (fv.mode === "grow" || fv.mode === "plane" || fv.mode === "shell") {
+      return { ...base, seeds: fv.seeds, add: fv.add, radius: fv.radius,
+               population: fv.growPop, saturation: fv.saturation, steps: fv.growSteps,
+               jitter: fv.mode === "shell" ? fv.shellJitter : fv.jitter };
+    }
+    if (fv.mode === "prune") {
+      return { ...base, points: fv.points, radius: fv.pruneRadius,
+               keepFloor: fv.keepFloor, steps: fv.pruneSteps };
+    }
+    if (fv.mode === "search") {
+      return { ...base, points: fv.points, steps: fv.steps,
+               sigma: fv.sigma, fraction: fv.fraction };
+    }
+    if (fv.mode === "es") {
+      return { ...base, points: fv.points, steps: fv.esSteps,
+               sigma: fv.sigma, population: fv.population, lr: fv.lr };
+    }
+    return { ...base, points: fv.side ** 3, steps: fv.steps, sparsity: fv.sparsity };
+  }
+
+  function renderFeatureViz(host) {
+    const fv = state.fv;
+    const classes = classChoices(getSceneInfo());
+
+    const block = el("div", "seg-block");
+    block.appendChild(el("div", "seg-head-plain", "Feature visualisation"));
+    block.appendChild(el("div", "lib-meta",
+      "Build a cloud that maximises one class's logit. Nothing from the scene is used."));
+
+    if (!classes?.length) {
+      block.appendChild(el("div", "lib-meta", "No class names yet — load a model or a scene."));
+      host.appendChild(block);
+      return;
+    }
+    if (fv.classValue == null) fv.classValue = defaultClass(classes);
+
+    const ctl = el("div", "ctl");
+    const lab = el("label");
+    lab.appendChild(el("span", null, "Class to maximise"));
+    ctl.appendChild(lab);
+    const sel = el("select");
+    for (const c of classes) {
+      const o = el("option", null, c.name);
+      o.value = String(c.value);
+      if (c.value === fv.classValue) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", () => { fv.classValue = Number(sel.value); });
+    ctl.appendChild(sel);
+    block.appendChild(ctl);
+
+    const modeCtl = el("div", "ctl");
+    const modeLab = el("label");
+    modeLab.appendChild(el("span", null, "Method"));
+    modeCtl.appendChild(modeLab);
+    const modeSel = el("select");
+    for (const [key, text] of Object.entries(FV_MODES)) {
+      const o = el("option", null, text);
+      o.value = key;
+      if (key === fv.mode) o.selected = true;
+      modeSel.appendChild(o);
+    }
+    modeSel.addEventListener("change", () => { fv.mode = modeSel.value; render(); });
+    modeCtl.appendChild(modeSel);
+    modeCtl.appendChild(el("div", "lib-meta", FV_NOTES[fv.mode]));
+    block.appendChild(modeCtl);
+
+    for (const [key, label, min, max, step] of FV_SLIDERS[fv.mode]) {
+      const c = el("div", "ctl");
+      const l = el("label");
+      l.appendChild(el("span", null, label));
+      l.appendChild(el("span", "val", String(fv[key])));
+      c.appendChild(l);
+      const input = el("input");
+      input.type = "range";
+      input.min = String(min); input.max = String(max); input.step = String(step);
+      input.value = String(fv[key]);
+      input.addEventListener("input", () => {
+        fv[key] = Number(input.value);
+        l.querySelector(".val").textContent = key === "side"
+          ? `${fv.side}³ = ${fmtInt(fv.side ** 3)}` : String(fv[key]);
+      });
+      c.appendChild(input);
+      if (key === "side") l.querySelector(".val").textContent = `${fv.side}³ = ${fmtInt(fv.side ** 3)}`;
+      block.appendChild(c);
+    }
+
+    const run = el("button", "btn", "Visualise");
+    run.style.marginTop = "8px";
+    run.disabled = fv.running || state.running || state.cp.running
+      || state.sal.running || state.abl.running;
+    run.addEventListener("click", () => runFeatureViz());
+    block.appendChild(run);
+    if (fv.status) block.appendChild(el("div", "seg-status", fv.status));
+
+    if (fv.result) {
+      const r = fv.result;
+      const name = classes.find((c) => c.value === r.classValue)?.name ?? `class ${r.classValue}`;
+      // Only the lattice mode has voxels and a spacing to report.
+      const lattice = r.mode === "occupancy" || !r.mode;
+      const wrap = el("div", "abl-result");
+      const cap = el("div", "abl-frame-title");
+      cap.appendChild(el("span", null, `maximal ${name}`));
+      cap.appendChild(el("span", "abl-frame-note",
+        `${fmtInt(r.occupied)} ${lattice ? "voxels" : "points"}`));
+      wrap.appendChild(cap);
+
+      const canvas = el("canvas");
+      canvas.width = 300; canvas.height = 240;
+      canvas.style.width = "100%";
+      wrap.appendChild(canvas);
+      const occ = r.cloud.occupancy ?? [];
+      const shown = () => occ.filter((v) => v > fv.threshold).length;
+      const redraw = () => drawPointView(canvas, {
+        xyz: r.cloud.xyz, values: null, rgb: r.cloud.rgb,
+        skip: occ.map((v) => (v > fv.threshold ? 0 : 1)),
+        yaw: fv.yaw, pitch: fv.pitch, size: fv.dot,
+      });
+      orbitable(canvas, () => ({ yaw: fv.yaw, pitch: fv.pitch }), (next) => {
+        fv.yaw = next.yaw; fv.pitch = next.pitch; redraw();
+      });
+      requestAnimationFrame(redraw);
+
+      // Drawing knobs: both only redraw, so they are free to move.
+      const caption = el("div", "lib-meta");
+      const recount = () => {
+        caption.textContent = `Logit ${r.start?.toFixed(2)} → ${r.end?.toFixed(2)}. `
+          + (lattice
+              ? `${fmtInt(shown())} of ${fmtInt(r.points)} voxels shown on a ${r.side}³ `
+                + `lattice at ${r.spacing?.toFixed(3)} m. `
+              : `${fmtInt(shown())} points. `)
+          + (r.dims
+              ? `Size ${r.dims.map((v) => v.toFixed(2)).join(" × ")} m`
+                + (r.minSpacing ? `, spaced ${r.minSpacing} m apart. ` : ". ")
+              : "")
+          + "Drag to orbit.";
+      };
+      recount();
+      wrap.appendChild(caption);
+
+      // The cut only means something where occupancy is a continuous quantity;
+      // the search modes hand back a cloud that simply is what it is.
+      const cuttable = lattice || r.mode === "prune";
+      for (const [key, label, min, max, step, fmt] of [
+        ...(cuttable ? [["threshold", "Occupancy cut", 0, 1, 0.02, (v) => v.toFixed(2)]] : []),
+        ["dot", "Point size", 1, 8, 0.5, (v) => `${v} px`],
+      ]) {
+        const c = el("div", "ctl");
+        const l = el("label");
+        l.appendChild(el("span", null, label));
+        l.appendChild(el("span", "val", fmt(fv[key])));
+        c.appendChild(l);
+        const input = el("input");
+        input.type = "range";
+        input.min = String(min); input.max = String(max); input.step = String(step);
+        input.value = String(fv[key]);
+        input.addEventListener("input", () => {
+          fv[key] = Number(input.value);
+          l.querySelector(".val").textContent = fmt(fv[key]);
+          recount();
+          redraw();
+        });
+        c.appendChild(input);
+        wrap.appendChild(c);
+      }
+      if (lattice && r.occupied === r.points) {
+        wrap.appendChild(el("div", "abl-verdict",
+          "Every voxel stayed on at the default cut, so the shape is just the cube — "
+          + "raise Sparsity and run again, or move the cut."));
+      } else if (lattice && r.occupied === 0) {
+        wrap.appendChild(el("div", "abl-verdict",
+          "Every voxel was switched off — lower Sparsity."));
+      }
+      block.appendChild(wrap);
+    }
+    host.appendChild(block);
+    collapsible(block);
+  }
+
+  async function runFeatureViz() {
+    const fv = state.fv;
+    if (!/^https?:\/\//i.test(state.endpoint)) { toast("Set an http(s) endpoint first", true); return; }
+    onHoverEnd?.();
+    fv.running = true;
+    fv.status = "Starting…";
+    render();
+    try {
+      const { jobId } = await fetchJson("/api/inference/featureviz", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          endpoint: state.endpoint, ...fvPayload(fv),
+        }),
+      });
+      const result = await new Promise((resolve, reject) => {
+        const es = new EventSource(`/api/jobs/${jobId}/events`);
+        es.onmessage = (event) => {
+          const msg = JSON.parse(event.data);
+          fv.status = msg.message ?? "Working…";
+          const box = [...document.querySelectorAll("#segmentation-body .seg-status")].pop();
+          if (box) box.textContent = fv.status;
+          if (msg.state === "done") { es.close(); resolve(msg.scene); }
+          else if (msg.state === "error") { es.close(); reject(new Error(msg.error)); }
+        };
+        es.onerror = () => { es.close(); reject(new Error("lost contact with the job")); };
+      });
+      fv.running = false;
+      fv.status = "";
+      fv.result = result;
+      render();
+    } catch (err) {
+      fv.running = false;
+      fv.status = "";
+      toast(`Feature visualisation failed: ${err.message}`, true);
+      render();
+    }
+  }
+
   async function runAblation() {
     const info = getSceneInfo();
     const cp = state.cp;
@@ -1062,16 +1406,51 @@ export function createSegmentation({
    * what index 4 *means* is not in the checkpoint -- so switching here changes
    * the legend, the class pickers and the payload's meaning all at once.
    */
-  function renderModels(host) {
+  function renderModels() {
+    const host = $("#model-bar");
+    if (!host) return;
+    host.innerHTML = "";
     const m = state.models;
     if (!/^https?:\/\//i.test(state.endpoint)) return;   // nothing to ask
 
-    const ctl = el("div", "ctl");
-    const label = el("label");
-    label.appendChild(el("span", null, "Model"));
-    // The catalogue is fetched once when the tab opens, which is the wrong
-    // moment if the service was not up yet -- and it is re-read by the service
-    // on every request, so re-asking also picks up an edited models.json.
+    host.appendChild(el("span", "bar-label", "Model"));
+
+    // A note in place of the picker, with the full reason on hover.
+    const note = (text, title) => {
+      const n = el("span", "model-bar-note", text);
+      n.title = title ?? text;
+      host.appendChild(n);
+    };
+    if (m.list === null) {
+      note(m.switching ? "asking the service…" : "not asked yet");
+    } else if (m.error) {
+      note("service unreachable", `Could not reach the service: ${m.error} — start it and hit re-scan.`);
+    } else if (!m.list.length) {
+      note("no catalogue", "This service was started without a model catalogue, so the "
+        + "model cannot be switched from here.");
+    } else {
+      const sel = el("select");
+      sel.disabled = m.switching || state.running || state.cp.running
+        || state.sal.running || state.abl.running || state.fv.running;
+      for (const entry of m.list) {
+        // Only say "untrained" when the name has not already said it.
+        const bare = !entry.weighted && !/untrained|random/i.test(entry.name);
+        const o = el("option", null, entry.name + (bare ? " (untrained)" : ""));
+        o.value = entry.id;
+        o.selected = entry.id === m.active;
+        sel.appendChild(o);
+      }
+      const chosen = m.list.find((e) => e.id === m.active);
+      sel.title = (chosen?.description ? `${chosen.description} ` : "")
+        + (m.numClasses ? `${m.numClasses} classes; they travel with the model, so switching `
+           + "it switches the class pickers too." : "");
+      sel.addEventListener("change", () => switchModel(sel.value));
+      host.appendChild(sel);
+    }
+
+    // The catalogue is fetched once at startup, which is the wrong moment if
+    // the service was not up yet -- and it is re-read by the service on every
+    // request, so re-asking also picks up an edited models.json.
     const again = el("button", "link-btn", m.switching ? "loading…" : "re-scan");
     again.title = "Ask the service again for the models it can load";
     again.disabled = m.switching;
@@ -1080,49 +1459,7 @@ export function createSegmentation({
       render();
       loadModels();
     });
-    label.appendChild(again);
-    ctl.appendChild(label);
-
-    if (m.list === null) {
-      ctl.appendChild(el("div", "lib-meta",
-        m.switching ? "Asking the service…" : "Not asked yet — hit re-scan."));
-      host.appendChild(ctl);
-      return;
-    }
-    if (m.error) {
-      ctl.appendChild(el("div", "lib-meta",
-        `Could not reach the service: ${m.error} — start it and hit re-scan.`));
-      host.appendChild(ctl);
-      return;
-    }
-    if (!m.list.length) {
-      ctl.appendChild(el("div", "lib-meta",
-        "This service was started without a model catalogue, so the model cannot be "
-        + "switched from here."));
-      host.appendChild(ctl);
-      return;
-    }
-
-    const sel = el("select");
-    sel.disabled = m.switching || state.running || state.cp.running
-      || state.sal.running || state.abl.running;
-    for (const entry of m.list) {
-      // Only say "untrained" when the name has not already said it.
-      const bare = !entry.weighted && !/untrained|random/i.test(entry.name);
-      const o = el("option", null, entry.name + (bare ? " (untrained)" : ""));
-      o.value = entry.id;
-      o.selected = entry.id === m.active;
-      sel.appendChild(o);
-    }
-    sel.addEventListener("change", () => switchModel(sel.value));
-    ctl.appendChild(sel);
-
-    const chosen = m.list.find((e) => e.id === m.active);
-    ctl.appendChild(el("div", "lib-meta",
-      (chosen?.description ? `${chosen.description} ` : "")
-      + (m.numClasses ? `${m.numClasses} classes; they travel with the model, so switching `
-         + "it switches the legend too." : "")));
-    host.appendChild(ctl);
+    host.appendChild(again);
   }
 
   async function loadModels() {

@@ -118,6 +118,24 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
   font-size: 13px; font-weight: 600; letter-spacing: .2px; white-space: nowrap;
 }
 
+/* Endpoint and model, pushed to the bar's right end. */
+#service-bar {
+  margin-left: auto; padding-right: 16px;
+  display: flex; align-items: center; gap: 8px; flex: none;
+}
+#service-bar .bar-label {
+  font-size: 11px; font-weight: 600; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-faint);
+}
+#endpoint-input { width: 200px; padding: 4px 8px; font-size: 12px; font-family: var(--mono); }
+#model-bar {
+  display: flex; align-items: center; gap: 8px;
+  margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--line);
+}
+#model-bar:empty { display: none; }
+#model-bar select { width: auto; max-width: 260px; padding: 4px 8px; }
+#model-bar .model-bar-note { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
 #app.hide-scenes   { grid-template-columns: 0 0px 1fr 5px var(--controls-w); }
 #app.hide-controls { grid-template-columns: var(--panel-w) 5px 1fr 0px 0; }
 #app.hide-scenes.hide-controls { grid-template-columns: 0 0px 1fr 0px 0; }
@@ -219,6 +237,24 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
   backdrop-filter: blur(6px); pointer-events: none;
 }
 #stats-overlay.visible { display: flex; }
+
+#focus-card {
+  position: absolute; right: 12px; bottom: 12px; z-index: 5;
+  width: 290px; max-height: calc(100% - 80px); overflow-y: auto;
+  background: rgba(13,16,19,.86); border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm); padding: 10px 12px;
+  backdrop-filter: blur(6px); display: none;
+}
+#focus-card.visible { display: block; }
+#focus-card .check-row {
+  display: flex; align-items: center; gap: 6px; margin-top: 10px;
+  font-size: 11px; color: var(--text-dim); cursor: pointer; user-select: none;
+}
+#focus-card .check-row input { width: auto; margin: 0; accent-color: var(--accent); }
+#focus-card .transform-head { margin: 0 0 8px; padding-top: 0; border-top: 0; }
+#focus-card .btn-row { margin-top: 10px; flex-wrap: wrap; }
+#focus-card .btn-row .btn { flex: 1 0 auto; white-space: nowrap; }
+#focus-card .note { margin-top: 8px; }
 #stats-overlay b { color: var(--text-dim); font-weight: 500; }
 
 /* empty / loading states over the canvas */
@@ -246,6 +282,12 @@ select:focus, .btn:focus, .search-wrap input:focus, .text-input:focus,
   width: 100%; padding: 7px 10px; font-size: 12px; font-family: var(--sans);
 }
 .search-wrap input::placeholder { color: var(--text-faint); }
+.search-wrap .check-row {
+  display: flex; align-items: center; gap: 6px; margin-top: 8px;
+  font-size: 12px; color: var(--text-dim); cursor: pointer; user-select: none;
+}
+/* Undo the text-field frame `.search-wrap input` gives every input. */
+.search-wrap .check-row input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
 
 .scene-group.collapsed .scene-group-body { display: none; }
 .scene-group.collapsed .group-caret { transform: rotate(-90deg); }
@@ -672,7 +714,6 @@ select, .btn {
 /* One line each: the panel is narrow and the Attach button shares the row. */
 .tree-child .lib-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-child .tree-name { font-size: 12px; }
-.chip-btn.attach { flex: none; }
 .tree-empty {
   margin: 2px 8px 2px 32px; padding: 8px 10px;
   font-size: 10.5px; color: var(--text-faint); line-height: 1.45;
