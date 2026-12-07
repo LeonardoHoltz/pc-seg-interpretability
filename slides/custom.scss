@@ -1,0 +1,205 @@
+/*-- scss:defaults --*/
+// Palette — dark, matches the tool's own UI
+$accent: #5aa9ff;       // primary accent (links, borders, rules)
+$accent-soft: #9ec5ff;  // lighter accent for labels and notes
+$body-bg: #0e1116;
+$body-color: #e8ecf1;
+$link-color: $accent;
+$selection-bg: #2a4a73;
+
+$presentation-heading-color: #ffffff;
+$presentation-heading-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+$presentation-font-size-root: 30px;
+
+/*-- scss:rules --*/
+.reveal h1,
+.reveal h2,
+.reveal h3 {
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.reveal h2 {
+  border-bottom: 2px solid rgba($accent, 0.35);
+  padding-bottom: 0.2em;
+  margin-bottom: 0.5em;
+}
+
+// Keep content clear of the slide number / bottom edge
+.reveal .slides section {
+  padding-bottom: 0.6em;
+}
+
+// Title slide
+#title-slide .title {
+  font-size: 1.5em;
+  color: #ffffff;
+}
+#title-slide .subtitle {
+  color: $accent-soft;
+  font-style: italic;
+  margin-top: 0.3em;
+}
+#title-slide .quarto-title-author-name {
+  color: $body-color;
+  font-size: 0.8em;
+  text-align: center;
+}
+
+// 2×2 author grid with the institute centered on its own line below.
+// Quarto nests the single institute as .quarto-title-affiliation inside
+// the first author, so we grid the 4 authors 2×2 and lift the affiliation
+// out of flow to span the full width underneath.
+#title-slide .quarto-title-authors {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  align-items: start;
+  column-gap: 2.5em;
+  row-gap: 0.35em;
+  position: relative;
+  padding-bottom: 2.6em;
+  max-width: 720px;
+  margin: 0.4em auto 0;
+}
+#title-slide .quarto-title-author {
+  white-space: nowrap;
+}
+#title-slide .quarto-title-affiliation {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  color: #b8c2cf;
+  font-size: 0.7em;
+}
+
+// Emphasis boxes
+.highlight-box {
+  background: rgba($accent, 0.12);
+  border-left: 4px solid $accent;
+  border-radius: 6px;
+  padding: 0.6em 0.9em;
+  margin-top: 0.6em;
+}
+
+.center-note {
+  text-align: center;
+  color: $accent-soft;
+  font-style: italic;
+  margin-top: 0.6em;
+}
+
+.reveal .slide.center,
+.reveal section.center {
+  text-align: center;
+}
+
+// Figures — never overflow into captions or the slide number
+.reveal img {
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.reveal figure img {
+  margin-bottom: 0.2em;
+}
+
+.reveal figcaption {
+  font-size: 0.5em;
+  color: #9aa7b4;
+}
+
+.reveal .columns {
+  align-items: center;
+}
+
+// Proposal / contribution cards (merged slide)
+.card-row {
+  display: flex;
+  gap: 1em;
+  margin-top: 0.4em;
+}
+.prop-card {
+  flex: 1;
+  background: rgba($accent, 0.08);
+  border: 1px solid rgba($accent, 0.3);
+  border-top: 3px solid $accent;
+  border-radius: 8px;
+  padding: 0.7em 0.8em;
+  font-size: 0.8em;
+}
+.prop-card .ct {
+  display: block;
+  font-weight: 700;
+  font-size: 1.05em;
+  color: $accent-soft;
+  margin-bottom: 0.3em;
+}
+
+// Full-width callout footer (e.g. "then re-run segmentation")
+.callout-footer {
+  background: rgba($accent, 0.12);
+  border: 1px dashed rgba($accent, 0.5);
+  border-radius: 6px;
+  padding: 0.4em 0.8em;
+  margin-top: 0.7em;
+  text-align: center;
+}
+
+// Simple horizontal architecture diagram
+.arch {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.4em;
+  margin-top: 0.8em;
+}
+.arch .box {
+  flex: 1;
+  background: rgba($accent, 0.08);
+  border: 1px solid rgba($accent, 0.35);
+  border-radius: 8px;
+  padding: 0.7em 0.5em;
+  text-align: center;
+}
+.arch .box .t {
+  display: block;
+  font-weight: 700;
+  color: $accent-soft;
+  margin-bottom: 0.15em;
+}
+.arch .box .s {
+  display: block;
+  font-size: 0.62em;
+  color: #aab4c0;
+}
+.arch .link {
+  display: flex;
+  align-items: center;
+  color: $accent;
+  font-size: 1.6em;
+  font-weight: 700;
+}
+
+// Diverging saliency colorbar legend
+.colorbar {
+  margin: 0.5em auto 0;
+  max-width: 520px;
+}
+.colorbar .bar {
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #3b6fff 0%, #8a93a3 50%, #ff4d4d 100%);
+}
+.colorbar .ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.5em;
+  color: #c3ccd6;
+  margin-top: 0.2em;
+}

@@ -1,0 +1,379 @@
+---
+title: "Uma Ferramenta Visual para Interpretar Modelos de Segmentação Semântica 3D"
+subtitle: "Lendo predições como *um objeto em sua cena*"
+author:
+  - "Leonardo Holtz de Oliveira"
+  - "João Kenji Suwa"
+  - "Gabriel Alexandre Richter"
+  - "Luca Pasquetti Comelli Fritscher"
+institute: "Instituto de Informática — UFRGS"
+format:
+  revealjs:
+    theme: [default, custom.scss]
+    slide-number: c/t
+    width: 1280
+    height: 720
+    center-title-slide: true
+    incremental: false
+    transition: fade
+    controls: true
+    progress: true
+    hash: true
+    fig-align: center
+    link-external-newwindow: true
+---
+
+## Contexto {.smaller}
+
+::: {.columns}
+::: {.column width="55%"}
+A **segmentação semântica 3D** rotula *cada ponto* de um scan com uma classe
+(cadeira, chão, parede, vaso sanitário, …).
+
+- Cada rótulo depende de uma vizinhança que se estende **muito além** do objeto em si.
+- Cenas internas são **altamente regulares**: cadeiras se agrupam em torno de mesas,
+  monitores ficam sobre escrivaninhas, armários ficam contra paredes.
+
+::: {.fragment .highlight-box}
+Um modelo pode aprender a depender de **onde um objeto está e o que o cerca** — não apenas
+de sua própria forma e cor.
+:::
+:::
+::: {.column width="45%"}
+![Um scan real ScanNet de ambiente interno — os dados que o modelo vê.](images/bathroom_rgb.png){width="100%"}
+:::
+:::
+
+::: notes
+Estabeleça a tensão desde cedo: a segmentação é ponto a ponto, mas o campo receptivo é grande
+e os dados são regulares, abrindo espaço para aprendizado de atalhos com contexto espacial.
+:::
+
+---
+
+## A grande questão
+
+::: {.r-fit-text}
+Modelos de segmentação de nuvem de pontos
+classificam um objeto pela sua **geometria**,
+ou pelo **lugar que ocupa** na cena?
+:::
+
+::: {.fragment .center-note}
+*ex.: uma cadeira é uma cadeira por causa de sua forma — ou porque há um chão abaixo dela,
+uma mesa ao lado e ela está na altura certa?*
+:::
+
+---
+
+## Por que as explicações existentes são insuficientes {.smaller}
+
+Métodos de explicação para nuvens de pontos foram desenvolvidos principalmente para **classificação de formas**:
+
+- **Mapas de saliência / remoção de pontos** — encontram pontos críticos.
+- **Atribuição de features** (Integrated Gradients, variantes de Grad-CAM) — pontuam pontos ou features.
+- **Contrafactuais / perturbações adversariais** — alteram *geometria, cor, intensidade* de um objeto.
+
+::: {.fragment .highlight-box}
+Eles atribuem uma predição a pontos e features, **mas não mostram como uma predição
+muda quando as *relações de um objeto com sua cena* mudam** — e experimentos de relocalização
+foram limitados a uma única arquitetura e domínio.
+:::
+
+::: notes
+A lacuna é especificamente sobre relações com a cena / contexto, mantido fixo enquanto a geometria
+se move — algo que ninguém havia tornado interativo e agnóstico ao modelo.
+:::
+
+---
+
+## Nossa proposta e contribuições {.smaller}
+
+Uma **ferramenta interativa e post-hoc** que trata *o objeto em sua cena* como unidade de
+análise — três contribuições:
+
+::: {.card-row}
+::: {.prop-card}
+[Ceteris paribus]{.ct}
+Mover / rotacionar / escalar **um objeto** enquanto o restante da cena permanece fixo, para investigar
+a influência da **posição espacial e do contexto**.
+:::
+::: {.prop-card}
+[Atribuição contrastiva]{.ct}
+**Saliência baseada em gradiente + ablação de pontos** sobre toda a cena, para ver quais pontos e
+features **distinguem uma classe**.
+:::
+::: {.prop-card}
+[Visualizador 3D interativo]{.ct}
+Um framework que **integra** perturbações controladas, atribuição e visualização —
+diretamente na cena, para modelos 3D modernos.
+:::
+:::
+
+---
+
+## A ferramenta (PCIT)
+
+![Visão geral em uma sala de conferências ScanNet. **(a)** abas de fluxo de trabalho · **(b)** endpoint de inferência ·
+**(c)** painel de interpretabilidade · **(d)** dock de objetos extras · **(e)** viewport ·
+**(f)** contorno do objeto inspecionado · **(g)** cartão de foco (GT / classe predita, top-3) ·
+**(h)** lista de coloração · **(i)** legenda de classes.](images/tool_overview.png){width="78%"}
+
+---
+
+## Três partes, um ciclo {.smaller}
+
+::: {.arch}
+::: {.box}
+[Visualizador no navegador]{.t}
+[**Potree** out-of-core octree · renderiza milhões de pontos interativamente]{.s}
+:::
+
+[⇄]{.link}
+
+::: {.box}
+[Servidor de cena]{.t}
+[**Node.js** · converte cenas, extrai e edita objetos, faz proxy do modelo]{.s}
+:::
+
+[⇄]{.link}
+
+::: {.box}
+[Serviço de inferência]{.t}
+[**Pointcept** na GPU · executa o modelo, troca de modelos sem reiniciar]{.s}
+:::
+:::
+
+- Apenas `xyz`, `rgb`, `normals` são enviados ao modelo — **rótulos são omitidos**, portanto o resultado
+  fala sobre o modelo, não sobre o ground truth vazado.
+- **Dois modelos, ambos treinados no ScanNet:** uma U-Net esparsa-convolucional (**SpConv**) e o
+  Lighter Point Transformer (**LitePT**).
+
+::: notes
+Ponto essencial: apenas coordenadas, cor e normais vão ao modelo — os rótulos de ground-truth e de instância
+são deliberadamente omitidos, para que um resultado de interpretabilidade diga algo sobre o modelo,
+não sobre rótulos vazados.
+:::
+
+---
+
+## O objeto como unidade de análise {.smaller}
+
+::: {.columns}
+::: {.column width="55%"}
+Cada instância é extraída da cena em sua própria octree, com caixa delimitadora,
+projeção no chão e âncora. Para cada objeto a ferramenta reporta:
+
+- sua **classe majoritária** — a classe que a maioria dos pontos recebe, com a fração de pontos;
+- sua **distribuição média de classes** — probabilidades softmax top-3 mediadas sobre seus pontos;
+- além de classe do ground truth, tamanho e posição.
+
+::: {.fragment .highlight-box}
+Predições são lidas **por objeto**, não por ponto.
+:::
+:::
+::: {.column width="45%"}
+![Cartão de foco: `chair #52` — predito como *chair* (97,0% dos pontos), P média: chair 96,7%, wall
+3,0%.](images/focus_card_crop.png){width="100%"}
+:::
+:::
+
+---
+
+## Edição de cena = intervenção contrafactual {.smaller}
+
+> *Isso ainda seria uma cadeira sem a mesa, em cima da mesa ou em outro cômodo?*
+
+Quatro edições, cada uma alterando as relações de **um** objeto e deixando todos os demais pontos intocados:
+
+- **Desconectar** — extrair um objeto como cópia solta e móvel.
+- **Inserir** — adicionar qualquer objeto da biblioteca (possivelmente cortado de outra cena).
+- **Transformar** — transladar, rotacionar em torno do eixo vertical, escalar (reamostrado ao espaçamento de pontos da cena).
+- **Reconectar** — integrar o objeto de volta à cena em sua nova pose.
+
+::: {.callout-footer}
+Então a segmentação é simplesmente **re-executada** na cena editada.
+:::
+
+---
+
+## Método 1 — Ceteris Paribus {.smaller}
+
+::: {.columns}
+::: {.column width="55%"}
+Varia **uma feature de um objeto** — seu **posicionamento** — mantendo tudo o mais fixo:
+
+- mova-o passo a passo ao longo de um eixo, **ou**
+- rotacione-o em torno do eixo vertical.
+
+Após cada passo, toda a cena é re-segmentada e plotamos a **probabilidade média
+do objeto para a classe monitorada** vs. posição ou ângulo.
+
+Uma queda na curva pode ser associada à relação que a causou: entrar em uma mesa,
+sair do chão, aproximar-se de uma parede.
+:::
+::: {.column width="45%"}
+![](images/cp_schematic.svg){width="100%"}
+:::
+:::
+
+---
+
+## Método 2 — Saliência no nível do objeto sobre toda a cena {.smaller}
+
+O score é o **logit médio do objeto foco para a classe monitorada**.
+Seu gradiente é calculado em relação às entradas de **cada ponto da cena**, não apenas do objeto —
+assim **o contexto pode receber crédito ou culpa**.
+
+::: {.columns}
+::: {.column width="55%"}
+Quatro métodos de atribuição:
+
+- **gradiente** simples
+- **input × gradiente**
+- **DeepLIFT** (Rescale linear)
+- **Integrated Gradients**
+
+Exibido em uma **rampa divergente**: vermelho empurra o objeto *em direção à* classe, azul o empurra
+*para longe*, cinza não tem efeito.
+:::
+::: {.column width="45%"}
+![Saliência na cena do banheiro (SpConv).](images/saliency_bathroom.png){width="100%"}
+
+::: {.colorbar}
+<div class="bar"></div>
+<div class="ticks"><span>−1 · afasta da classe</span><span>0</span><span>+1 · aproxima da classe</span></div>
+:::
+:::
+:::
+
+---
+
+## Estudo de caso: a classe *toilet* {.smaller}
+
+Por que *toilet*? É comum em banheiros mas **incomum em outros lugares**, e tem bom desempenho
+no ScanNet — portanto suspeitamos que seu sucesso depende do **contexto da cena**, não apenas da forma.
+
+::: {.columns}
+::: {.column width="50%"}
+**Banheiro — vaso sanitário em seu lugar natural**
+
+![](images/bathroom_pred.png){width="92%"}
+
+`toilet #20` → **91,6% dos pontos** · P média(toilet) = **86,9%**
+:::
+::: {.column width="50%"}
+**Transplantado próximo a uma parede em outro cômodo**
+
+![](images/transplant_pred.png){width="92%"}
+
+`toilet #31` → **71,1% dos pontos = sink** · P média(toilet) = **24,9%**
+:::
+:::
+
+::: notes
+Os números exatos: vaso no banheiro 91,6% correto; movido para a cena da cozinha/sala de jantar
+vira sink. LitePT se mantém próximo à parede; SpConv erra o vaso transplantado.
+:::
+
+---
+
+## Resultado 1 — o contexto é uma âncora {.smaller}
+
+::: {.columns}
+::: {.column width="50%"}
+![Varrendo o vaso transplantado ao longo de X (seta = direção da varredura).](images/cp_scene_arrow.png){width="100%"}
+:::
+::: {.column width="50%"}
+![](images/cp_chart.svg){width="100%"}
+
+::: {.fragment .highlight-box}
+P(toilet) **atinge o pico próximo à parede** onde estava conectado, e **colapsa** ao se afastar.
+A predição depende de uma **âncora local**, não do objeto como um todo.
+:::
+:::
+:::
+
+---
+
+## Resultado 2 — onde o SpConv olha {.smaller}
+
+::: {.columns}
+::: {.column width="48%"}
+![Saliência, vaso transplantado (SpConv).](images/saliency_transplant.png){width="94%"}
+
+::: {.colorbar}
+<div class="bar"></div>
+<div class="ticks"><span>−1 · afasta da classe</span><span>0</span><span>+1 · aproxima da classe</span></div>
+:::
+:::
+::: {.column width="52%"}
+- SpConv **erra** o vaso transplantado.
+- Todos os quatro métodos atribuem ao **chão diretamente abaixo** do vaso uma atribuição **negativa**.
+- Este vaso se conecta à **parede**, não ao chão — o modelo parece não reconhecer a estrutura de suporte que normalmente espera abaixo de um vaso.
+
+::: {.fragment .center-note}
+Mas a saliência apenas mostra **onde a rede olha**, não *por quê* — ela não resolve a causalidade (cf. crítica de Rudin à explicação post-hoc).
+:::
+:::
+:::
+
+---
+
+## O que isso nos diz {.smaller}
+
+::: {.r-fit-text}
+Dois modelos que segmentam a cena original **igualmente bem**
+dependem do contexto de **formas diferentes**.
+:::
+
+| Modelo | Cena original | Vaso transplantado | Dependência contextual |
+|---|---|---|---|
+| **LitePT** | ✔ correto | ✔ correto — **apenas próximo à parede** | depende de uma **âncora local** |
+| **SpConv** | ✔ correto | ✘ erra (→ *sink*) | o chão abaixo conta **contra** a classe |
+
+Métricas agregadas nunca revelam isso — transformar *"isso ainda seria um vaso sanitário em outro lugar?"*
+em um experimento que um analista pode **executar e inspecionar** é o ponto central da ferramenta.
+
+---
+
+## Limitações e trabalhos futuros {.smaller}
+
+::: {.columns}
+::: {.column width="50%"}
+**Limitações**
+
+- A ferramenta **não** detecta âncoras ou relações relevantes automaticamente — o analista escolhe o que mover e para onde.
+- Avaliação é um **estudo de caso qualitativo**: uma classe, duas arquiteturas, ScanNet interno.
+- Atribuições de gradiente **variam com o método e o baseline**.
+- Ablação contrastiva e visualização de features **não produziram resultados conclusivos**.
+:::
+::: {.column width="50%"}
+**Trabalhos futuros**
+
+- Varreduras controladas sobre **muitas instâncias** de uma classe.
+- **Sumarizar a saliência por distância** ao objeto.
+- Mais **arquiteturas** e datasets, incluindo **LiDAR para ambientes externos**.
+- **Sugerir âncoras candidatas automaticamente** a partir das edições que mais alteram uma predição.
+:::
+:::
+
+---
+
+## Conclusões
+
+1. Tratar **o objeto em sua cena** como unidade de análise — ler predições por objeto.
+2. **Editar a cena como contrafactual** (desconectar / inserir / transformar / reconectar), depois re-executar.
+3. **Ceteris paribus** revela âncoras espaciais; **saliência em toda a cena** mostra onde crédito
+   e culpa recaem — contexto incluído.
+4. O caso do *toilet* mostra modelos com acurácia igual **dependendo do contexto de formas diferentes**.
+
+::: {.fragment .center-note}
+Código e ferramenta: *Point Cloud Interpretability Tool (PCIT)* — Potree para ver, Pointcept para predizer.
+:::
+
+---
+
+## Obrigado! {.center}
+
+### Perguntas?

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="600" height="400" rx="10" fill="#141922"/>
+
+  <!-- title -->
+  <text x="300" y="28" fill="#e8ecf1" font-size="19" font-weight="700" text-anchor="middle">Mean P(toilet) vs. X position (LitePT)</text>
+
+  <!-- y gridlines: v = 0,.25,.5,.75,1 -> y = 335,267.5,200,132.5,65 -->
+  <g stroke="#28313d" stroke-width="1">
+    <line x1="80" y1="335"   x2="560" y2="335"/>
+    <line x1="80" y1="267.5" x2="560" y2="267.5"/>
+    <line x1="80" y1="200"   x2="560" y2="200"/>
+    <line x1="80" y1="132.5" x2="560" y2="132.5"/>
+    <line x1="80" y1="65"    x2="560" y2="65"/>
+  </g>
+  <g fill="#8b97a6" font-size="14" text-anchor="end">
+    <text x="70" y="340">0.00</text>
+    <text x="70" y="272">0.25</text>
+    <text x="70" y="205">0.50</text>
+    <text x="70" y="137">0.75</text>
+    <text x="70" y="70">1.00</text>
+  </g>
+
+  <!-- axes -->
+  <line x1="80" y1="65" x2="80" y2="335" stroke="#6b7684" stroke-width="2"/>
+  <line x1="80" y1="335" x2="560" y2="335" stroke="#6b7684" stroke-width="2"/>
+
+  <!-- x labels: 3.3,5.4,7.5,9.6 -> x = 80,236,394,560 -->
+  <g fill="#8b97a6" font-size="14" text-anchor="middle">
+    <text x="80"  y="357">3.3</text>
+    <text x="236" y="357">5.4</text>
+    <text x="394" y="357">7.5</text>
+    <text x="560" y="357">9.6</text>
+  </g>
+  <text x="320" y="385" fill="#aab4c0" font-size="15" text-anchor="middle">X position of the toilet (m)</text>
+
+  <!-- data: (3.33,0.02)(4.89,0.80)(6.45,0.983)(8.02,0.87)(9.58,0.05)
+       x = 80 + (xd-3.33)/6.25*480 ; y = 335 - v*270
+       -> (80,330)(200,119)(320,70)(441,100)(560,322) -->
+  <polyline points="80,330 200,119 320,70 441,100 560,322"
+            fill="none" stroke="#5aa9ff" stroke-width="3.5"
+            stroke-linejoin="round" stroke-linecap="round"/>
+  <g fill="#5aa9ff" stroke="#0e1116" stroke-width="1.5">
+    <circle cx="80"  cy="330" r="6"/>
+    <circle cx="200" cy="119" r="6"/>
+    <circle cx="320" cy="70"  r="7"/>
+    <circle cx="441" cy="100" r="6"/>
+    <circle cx="560" cy="322" r="6"/>
+  </g>
+
+  <!-- peak annotation -->
+  <text x="320" y="54" fill="#ffffff" font-size="15" font-weight="700" text-anchor="middle">0.98 · at the wall</text>
+
+  <!-- collapse annotations -->
+  <text x="96"  y="315" fill="#ff8a8a" font-size="13" text-anchor="start">far from wall</text>
+  <text x="544" y="307" fill="#ff8a8a" font-size="13" text-anchor="end">far from wall</text>
+</svg>
