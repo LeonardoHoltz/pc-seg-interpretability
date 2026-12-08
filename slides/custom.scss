@@ -203,3 +203,45 @@ $presentation-font-size-root: 30px;
   color: #c3ccd6;
   margin-top: 0.2em;
 }
+
+// Slide 2 (Contexto): key terms pop, the two views fill the slide
+.ctx strong, .ctx2 strong { color: $accent-soft; }
+.ctx img { max-height: 52vh; margin: 0 auto 4px; }
+.ctx .quarto-figure { margin-bottom: 0; }
+.ctx figure { margin: 0.2em 0; }
+.ctx figcaption { font-size: 0.65em; margin: 0; text-align: center; color: $accent-soft; }
+
+// Slide 3 (Contexto): one chair alone, then the room assembling around it
+.ctx2 img.obj-solo { height: 40vh; width: auto; max-height: none; box-shadow: none; border-radius: 0; }
+.ctx2 .columns { align-items: start; }
+.lead-note { font-size: 0.85em; margin-top: 0.4em; }
+.lead-note p { margin: 0; }
+.ctx2 .highlight-box { font-size: 0.8em; margin-top: 0.5em; padding: 0.4em 0.9em; }
+.ctx2 .highlight-box p { margin: 0; }
+// Layers share one viewBox, so stacking them rebuilds the scene; the first sets the height.
+.scene-stack { position: relative; max-width: 500px; margin: 0.4em auto 0; }
+.scene-stack img {
+  position: absolute; top: 0; left: 0; width: 100%;
+  max-height: none; box-shadow: none; border-radius: 0; margin: 0;
+}
+.scene-stack img:first-child { position: relative; display: block; }
+.ctx2 .question {
+  text-align: center;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: $accent-soft;
+  margin: -0.2em 0 0.3em;
+}
+.ctx2 .question p { margin: 0; }
+// The slide's closing question: centred and quiet, not another box
+.ctx2 .closing-question {
+  text-align: center;
+  font-size: 0.85em;
+  font-style: italic;
+  color: $body-color;
+  border-top: 1px solid rgba($accent, 0.35);
+  padding-top: 0.3em;
+  margin-top: 0.3em;
+  text-wrap: balance;
+}
+.ctx2 .closing-question p { margin: 0; }

@@ -1,6 +1,6 @@
 ---
 title: "Uma Ferramenta Visual para Interpretar Modelos de Segmentação Semântica 3D"
-subtitle: "Lendo predições como *um objeto em sua cena*"
+subtitle: "Lendo predições com foco em *objetos de uma cena*"
 author:
   - "Leonardo Holtz de Oliveira"
   - "João Kenji Suwa"
@@ -23,56 +23,93 @@ format:
     link-external-newwindow: true
 ---
 
-## Contexto {.smaller}
+## Contexto {.ctx}
+
+A **segmentação semântica 3D** rotula *cada ponto* de um scan com uma classe
+(cadeira, chão, parede, mesa, …).
 
 ::: {.columns}
-::: {.column width="55%"}
-A **segmentação semântica 3D** rotula *cada ponto* de um scan com uma classe
-(cadeira, chão, parede, vaso sanitário, …).
-
-- Cada rótulo depende de uma vizinhança que se estende **muito além** do objeto em si.
-- Cenas internas são **altamente regulares**: cadeiras se agrupam em torno de mesas,
-  monitores ficam sobre escrivaninhas, armários ficam contra paredes.
-
-::: {.fragment .highlight-box}
-Um modelo pode aprender a depender de **onde um objeto está e o que o cerca** — não apenas
-de sua própria forma e cor.
+::: {.column width="50%"}
+![RGB](images/scannet_room_rgb.png){fig-alt="Sala do ScanNet vista por dentro, com as cores reais: mesa longa, cadeiras em volta, armários e uma TV na parede."}
 :::
-:::
-::: {.column width="45%"}
-![Um scan real ScanNet de ambiente interno — os dados que o modelo vê.](images/bathroom_rgb.png){width="100%"}
+::: {.column width="50%"}
+![Rótulos verdadeiros (GT)](images/scannet_room_gt.png){fig-alt="A mesma sala colorida pelos rótulos verdadeiros: mesa em rosa, cadeiras em amarelo, chão em verde, paredes em azul claro."}
 :::
 :::
 
 ::: notes
-Estabeleça a tensão desde cedo: a segmentação é ponto a ponto, mas o campo receptivo é grande
-e os dados são regulares, abrindo espaço para aprendizado de atalhos com contexto espacial.
+A segmentação é ponto a ponto: à esquerda o que o sensor captura, à direita a classe de cada ponto.
 :::
 
 ---
 
-## A grande questão
+## Contexto {.ctx2}
 
-::: {.r-fit-text}
-Modelos de segmentação de nuvem de pontos
-classificam um objeto pela sua **geometria**,
-ou pelo **lugar que ocupa** na cena?
+::: {.question}
+Quais aspectos um modelo leva em consideração para entender um objeto?
 :::
 
-::: {.fragment .center-note}
-*ex.: uma cadeira é uma cadeira por causa de sua forma — ou porque há um chão abaixo dela,
-uma mesa ao lado e ela está na altura certa?*
+::: {.columns}
+::: {.column width="38%"}
+::: {.fragment fragment-index="1"}
+::: {.lead-note}
+**Aspectos locais:** a forma e a cor do próprio objeto.
+:::
+
+![](images/views/chair_az270.svg){.obj-solo fig-alt="Uma cadeira isolada, em nuvem de pontos com as cores reais, vista de perfil."}
+:::
+:::
+::: {.column width="62%"}
+::: {.fragment .lead-note fragment-index="2"}
+**Aspectos globais:** O lugar que o objeto ocupa e os seus arredores. Vizinhança de cada ponto se estende **muito além**
+do objeto em si.
+:::
+
+```{=html}
+<div class="scene-stack" role="img" aria-label="A mesma cadeira, agora com o chão, a parede, a mesa e as outras cadeiras da sala em volta.">
+  <img src="images/views/scene_0_floor_wall.svg" alt="" class="fragment" data-fragment-index="3">
+  <img src="images/views/scene_1_chairs.svg" alt="" class="fragment" data-fragment-index="5">
+  <img src="images/views/scene_2_table.svg" alt="" class="fragment" data-fragment-index="4">
+  <img src="images/views/scene_3_chairs.svg" alt="" class="fragment" data-fragment-index="5">
+  <img src="images/views/scene_4_chair.svg" alt="" class="fragment" data-fragment-index="2">
+  <img src="images/views/scene_5_chairs.svg" alt="" class="fragment" data-fragment-index="5">
+</div>
+```
+
+::: {.fragment .lead-note fragment-index="6"}
+Cenas internas são **altamente regulares**: cadeiras se agrupam em torno de mesas,
+monitores ficam sobre escrivaninhas, armários ficam contra paredes.
+:::
+:::
+:::
+
+::: {.fragment .closing-question fragment-index="7"}
+Uma cadeira é uma cadeira pela sua **forma** — ou porque há um **chão** abaixo dela,
+uma **mesa** ao lado e ela está na **altura certa**?
+:::
+
+::: notes
+Primeiro a cadeira sozinha: só forma e cor. Depois a mesma cadeira na sala, e o entorno vai
+entrando: chão e parede, a mesa, as outras cadeiras. Estabeleça a tensão: a segmentação é ponto
+a ponto, mas o campo receptivo é grande e os dados são regulares, abrindo espaço para
+aprendizado de atalhos com contexto espacial.
 :::
 
 ---
 
-## Por que as explicações existentes são insuficientes {.smaller}
-
+## Por que as explicações de trabalhos anteriores não bastam? {.smaller}
+<!--
 Métodos de explicação para nuvens de pontos foram desenvolvidos principalmente para **classificação de formas**:
 
 - **Mapas de saliência / remoção de pontos** — encontram pontos críticos.
 - **Atribuição de features** (Integrated Gradients, variantes de Grad-CAM) — pontuam pontos ou features.
 - **Contrafactuais / perturbações adversariais** — alteram *geometria, cor, intensidade* de um objeto.
+-->
+- **Explicações para classificação** [Zheng 2019; Tan 2022; Matrone 2022] explicam um único rótulo para a nuvem inteira. Na segmentação, cada ponto tem seu rótulo, e ele pode depender de outros objetos da cena.
+- **Mapas de saliência para segmentação** [Kuriyal 2024; Schwegler 2023; Matrone 2024] mostram quais pontos importam, mas não como a predição muda se a cena mudar.
+- **Ataques adversariais e contrafactuais** [Ciprian-Sanchez 2025; Holzinger 2025; Rozajac 2025] mudam o próprio objeto (pontos, cor, forma), e não a sua posição na cena.
+- **Realocação de objetos** [Verburg 2022; Qu 2025] é o mais próximo, mas usa uma arquitetura só em domínios específicos e sem cenas internas.
+
 
 ::: {.fragment .highlight-box}
 Eles atribuem uma predição a pontos e features, **mas não mostram como uma predição
