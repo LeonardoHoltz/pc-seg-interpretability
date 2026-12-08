@@ -245,3 +245,24 @@ $presentation-font-size-root: 30px;
   text-wrap: balance;
 }
 .ctx2 .closing-question p { margin: 0; }
+
+// Proposal slide: one picture per contribution, same height so the cards line up
+.contrib .prop-card img {
+  display: block;
+  width: 100%;
+  height: 250px;
+  object-fit: contain;
+  margin: 0.2em 0 0.4em;
+  box-shadow: none;
+  cursor: zoom-in;
+}
+.contrib .prop-card p { margin: 0; }
+
+// Slide 4 (trabalhos anteriores): between default and .smaller
+.reveal .slides section.related { font-size: 0.9em; }
+.related li { margin-bottom: 0.35em; }
+
+// Slide 6 (arquitetura): proposal-style cards joined by arrows
+.pipeline > p { display: flex; align-items: center; margin: 0; color: $accent; font-size: 1.6em; font-weight: 700; }
+.contrib.pipeline .prop-card img { height: 220px; }
+.pipeline + ul { margin-top: 0.8em; }

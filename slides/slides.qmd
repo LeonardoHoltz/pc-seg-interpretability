@@ -97,7 +97,7 @@ aprendizado de atalhos com contexto espacial.
 
 ---
 
-## Por que as explicações de trabalhos anteriores não bastam? {.smaller}
+## Por que as explicações de trabalhos anteriores não bastam? {.related}
 <!--
 Métodos de explicação para nuvens de pontos foram desenvolvidos principalmente para **classificação de formas**:
 
@@ -124,65 +124,73 @@ se move — algo que ninguém havia tornado interativo e agnóstico ao modelo.
 
 ---
 
-## Nossa proposta e contribuições {.smaller}
+## Nossa proposta e contribuições
 
 Uma **ferramenta interativa e post-hoc** que trata *o objeto em sua cena* como unidade de
 análise — três contribuições:
 
-::: {.card-row}
+::: {.card-row .contrib}
+::: {.prop-card}
+[Visualizador 3D interativo]{.ct}
+
+![](images/tool_overview.png){.lightbox fig-alt="A ferramenta aberta numa sala do ScanNet: painéis de interpretabilidade, viewport 3D com a cena segmentada e o cartão de foco do objeto."}
+
+**Integrado a um framework de inferência de modelos**: perturbações controladas,
+atribuição e visualização — diretamente na cena, para modelos 3D modernos.
+:::
 ::: {.prop-card}
 [Ceteris paribus]{.ct}
+
+![](images/ceteris_paribus.png){.lightbox fig-alt="Painel de ceteris paribus com a curva de probabilidade por posição, ao lado da cena com a seta indicando a direção em que o objeto é movido."}
+
 Mover / rotacionar / escalar **um objeto** enquanto o restante da cena permanece fixo, para investigar
 a influência da **posição espacial e do contexto**.
 :::
 ::: {.prop-card}
-[Atribuição contrastiva]{.ct}
-**Saliência baseada em gradiente + ablação de pontos** sobre toda a cena, para ver quais pontos e
-features **distinguem uma classe**.
+[Mapa de saliência]{.ct}
+
+![](images/saliency_bathroom.png){.lightbox fig-alt="Mapa de saliência sobre a cena de um banheiro: pontos em vermelho aproximam o objeto da classe, em azul afastam."}
+
+O **score do objeto inteiro** é levado em consideração — não pontos ou classes individuais —
+e sua saliência é mapeada sobre **toda a cena**.
 :::
+:::
+
+---
+
+## Três partes, um ciclo
+
+::: {.card-row .contrib .pipeline}
 ::: {.prop-card}
-[Visualizador 3D interativo]{.ct}
-Um framework que **integra** perturbações controladas, atribuição e visualização —
-diretamente na cena, para modelos 3D modernos.
-:::
-:::
+[Visualizador no navegador]{.ct}
 
----
+![](images/potree_screen.png){.lightbox fig-alt="Captura de tela promocional do Potree renderizando a nuvem de pontos de uma estátua de leão no navegador."}
 
-## A ferramenta (PCIT)
-
-![Visão geral em uma sala de conferências ScanNet. **(a)** abas de fluxo de trabalho · **(b)** endpoint de inferência ·
-**(c)** painel de interpretabilidade · **(d)** dock de objetos extras · **(e)** viewport ·
-**(f)** contorno do objeto inspecionado · **(g)** cartão de foco (GT / classe predita, top-3) ·
-**(h)** lista de coloração · **(i)** legenda de classes.](images/tool_overview.png){width="78%"}
-
----
-
-## Três partes, um ciclo {.smaller}
-
-::: {.arch}
-::: {.box}
-[Visualizador no navegador]{.t}
-[**Potree** out-of-core octree · renderiza milhões de pontos interativamente]{.s}
+**Potree**: octree out-of-core, renderiza milhões de pontos interativamente.
 :::
 
 [⇄]{.link}
 
-::: {.box}
-[Servidor de cena]{.t}
-[**Node.js** · converte cenas, extrai e edita objetos, faz proxy do modelo]{.s}
+::: {.prop-card}
+[Servidor de cena]{.ct}
+
+![](images/panel_scenes.png){.lightbox fig-alt="Painel de cenas do PCIT listando as cenas ScanNet disponíveis."}
+
+**Node.js**: converte cenas, extrai e edita objetos, faz proxy do modelo.
 :::
 
 [⇄]{.link}
 
-::: {.box}
-[Serviço de inferência]{.t}
-[**Pointcept** na GPU · executa o modelo, troca de modelos sem reiniciar]{.s}
+::: {.prop-card}
+[Serviço de inferência]{.ct}
+
+![](images/pointcept_logo.png){.lightbox fig-alt="Logo do Pointcept."}
+
+**Pointcept** na GPU: executa o modelo, troca de modelos sem reiniciar.
 :::
 :::
 
-- Apenas `xyz`, `rgb`, `normals` são enviados ao modelo — **rótulos são omitidos**, portanto o resultado
-  fala sobre o modelo, não sobre o ground truth vazado.
+
 - **Dois modelos, ambos treinados no ScanNet:** uma U-Net esparsa-convolucional (**SpConv**) e o
   Lighter Point Transformer (**LitePT**).
 
