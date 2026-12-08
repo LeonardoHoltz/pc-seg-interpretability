@@ -10,7 +10,7 @@ Potree 2.0 octree once (cached in `cache/`) and streams it into the viewer.
 
 Node-only. No Python, and no runtime npm dependencies — the server is plain `node:http`.
 
-For how the code is organised and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
+For how the code is organized and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -22,7 +22,7 @@ For how the code is organised and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
   - [Scene thumbnails](#scene-thumbnails)
   - [Datasets](#datasets)
   - [Downloading ScanNet](#downloading-scannet)
-- [Colouring](#colouring)
+- [Coloring](#coloring)
   - [Segmentation fields](#segmentation-fields)
 - [Object library](#object-library)
 - [Segmentation inference](#segmentation-inference)
@@ -31,7 +31,7 @@ For how the code is organised and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
   - [Interpretability: ceteris paribus](#interpretability-ceteris-paribus)
   - [Interpretability: ablation (A minus B)](#interpretability-ablation-a-minus-b)
   - [Interpretability: saliency](#interpretability-saliency)
-  - [Interpretability: feature visualisation](#interpretability-feature-visualisation)
+  - [Interpretability: feature visualization](#interpretability-feature-visualization)
 - [Commands](#commands)
 - [Input formats](#input-formats)
 - [How the conversion works](#how-the-conversion-works)
@@ -73,7 +73,7 @@ flag and what the service does and deliberately does not do, are in
 
 The window is a full-width bar carrying the three tabs — **Scenes**, **Object library** and
 **Segmentation** — with that tab's options in the left panel, the cloud in the middle, and
-colouring and rendering on the right. Either side panel collapses (☰ and ⚙ in the
+coloring and rendering on the right. Either side panel collapses (☰ and ⚙ in the
 viewport) to give the cloud the whole width.
 
 Then drop your own scenes into `scenes/` — `.pcd` files or folders of `.npy` arrays,
@@ -116,7 +116,7 @@ config/app.json      the file
                      built-in default
 ```
 
-so one value can be overridden for a single run without editing anything. The recognised
+so one value can be overridden for a single run without editing anything. The recognized
 variables are `PCIT_HOST`, `PCIT_PORT`, `PCIT_SCENES_DIR`, `PCIT_CACHE_DIR`,
 `PCIT_CONFIG_DIR`, `PCIT_INFERENCE_ENDPOINT` and `PCIT_GRID_SIZE`. Relative paths resolve
 against the repo root; absolute ones are used as given.
@@ -188,7 +188,7 @@ does not.
 Indoor scans get their **ceiling dropped**: viewed from above the horizon a room is a picture
 of its lid, identical for every scene. The top slab of points is culled only when it really
 is a lid — when it covers most of the scene's footprint — so furniture tops, walls and
-outdoor scans keep every point. The colours are the scene's own, dimmed with distance and
+outdoor scans keep every point. The colors are the scene's own, dimmed with distance and
 lifted a little, because a 48-pixel card of an indoor scan at true exposure is unreadable.
 
 ### Datasets
@@ -215,9 +215,9 @@ A dataset nested inside another's root belongs to the one that declares it, so `
 `scenes/scannet_subset/` can both be datasets without the scans being listed twice.
 `roles` says which field is the semantic one and which enumerates objects, for datasets
 shipping several label sets; see [Field roles](#field-roles). With no `datasets` block at all, the whole scenes directory is one unnamed
-dataset — the original behaviour.
+dataset — the original behavior.
 
-Class names and colours are a separate, per-dataset concern; see
+Class names and colors are a separate, per-dataset concern; see
 [Segmentation fields](#segmentation-fields) for `config/<id>/classes.json`.
 
 ### Downloading ScanNet
@@ -268,26 +268,26 @@ tar -xzf ./scenes/scannet/scannet.tar.gz -C ./scenes/scannet
 
 ---
 
-## Colouring
+## Coloring
 
 The converter inspects every field and sorts it into one of three buckets:
 
-| Bucket | Detected from | How you colour by it |
+| Bucket | Detected from | How you color by it |
 | --- | --- | --- |
-| **RGB** | `rgb` / `rgba` packed float, or `r`,`g`,`b` | true colour |
-| **Continuous scalar** | any float field (`intensity`, `confidence`, `curvature`, …) | colour ramp + min/max range slider |
-| **Categorical / segmentation** | integer fields named `label`, `classification`, `semantic`, `instance`, `seg`, … — or any integer field with few distinct values | flat colour bands + class legend |
+| **RGB** | `rgb` / `rgba` packed float, or `r`,`g`,`b` | true color |
+| **Continuous scalar** | any float field (`intensity`, `confidence`, `curvature`, …) | color ramp + min/max range slider |
+| **Categorical / segmentation** | integer fields named `label`, `classification`, `semantic`, `instance`, `seg`, … — or any integer field with few distinct values | flat color bands + class legend |
 
 ### Segmentation fields
 
 One categorical field becomes the scene's **class field** and is written into Potree's
 `classification` slot. That unlocks the good stuff:
 
-- a legend with class names, colours and point percentages,
+- a legend with class names, colors and point percentages,
 - **per-class show/hide** and **“only”** (solo) buttons,
-- **live recolouring** of any class with a colour picker.
+- **live recoloring** of any class with a color picker.
 
-Other categorical fields still get distinct flat colour bands and a legend, but not
+Other categorical fields still get distinct flat color bands and a legend, but not
 per-class visibility — that is a limit of Potree's shader, which has exactly one class
 LUT. The panel offers a **“Make *field* the class field”** button that reconverts the
 scene so a different field takes that slot.
@@ -295,7 +295,7 @@ scene so a different field takes that slot.
 **Which field gets the slot** is the dataset's business to declare; see
 [Field roles](#field-roles).
 
-Class order, names and colours can be pinned with a config file. These live under
+Class order, names and colors can be pinned with a config file. These live under
 `config/`, keyed by **scene id** — so for the default single-root setup it mirrors the
 `scenes/` layout, and for a dataset mounted elsewhere it follows the dataset's `prefix`
 rather than its path on disk. They are tracked in git, because what a label *means* is part
@@ -318,7 +318,7 @@ matters for a dataset shipping several label sets (ScanNet has both `segment20` 
 `segment200`).
 
 `config/scannet/classes.json` is a worked example, generated from Pointcept's own
-`scannet200_constants.py`, so the 20 and 200 class names and the official ScanNet colours
+`scannet200_constants.py`, so the 20 and 200 class names and the official ScanNet colors
 are the real ones rather than approximations. `segment20`/`segment200` store the *index*
 into `VALID_CLASS_IDS_*` with `-1` for unlabelled, and the config maps that back to names.
 
@@ -340,7 +340,7 @@ The per-scene form mirrors the PCD's path under `config/`:
 }
 ```
 
-Anything not listed gets a generated colour from a well-separated palette.
+Anything not listed gets a generated color from a well-separated palette.
 
 ---
 
@@ -378,7 +378,7 @@ Once placed, objects can be moved around:
 | Rest on what's below | “Drop to surface” |
 
 **Locking.** Once an object is where you want it, lock it. A locked object cannot be
-dragged, nudged, rotated, scaled or removed, its transform controls grey out, and its
+dragged, nudged, rotated, scaled or removed, its transform controls gray out, and its
 outline turns amber. Dragging it passes straight through to the camera, so you can orbit
 around your composition without knocking anything out of place. It stays selectable, so
 unlocking is one click. "Remove all" skips locked objects.
@@ -401,8 +401,8 @@ by class                          by scene
 ```
 
 **The dataset is the outer level in both**, because a label space is the thing that makes
-two objects comparable at all. S3DIS's chair is class 8 and grey, ScanNet's is class 4 and
-yellow; `door` is class 6 in one and 7 in the other, with no colour in common. Pooling them
+two objects comparable at all. S3DIS's chair is class 8 and gray, ScanNet's is class 4 and
+yellow; `door` is class 6 in one and 7 in the other, with no color in common. Pooling them
 by the English word would show one dataset's objects under the other's legend.
 
 **Everything folds.** 13 scenes of objects is 445 rows and nobody scrolls that. What opens
@@ -443,7 +443,7 @@ get two extra actions:
   **Attach** in its card to put it back. Until then it floats as a loose object,
   back at its original spot every time the scene opens. Removing it (✕, Delete, or Remove
   all) asks first and then **deletes** it: it is marked `deleted` in `scene.json`'s
-  `detached` list and stops floating back. Detached objects are greyed out in the library,
+  `detached` list and stops floating back. Detached objects are grayed out in the library,
   and re-converting the scene from its PCD restores them, deleted ones included.
 
 ### The Extra objects dock
@@ -478,7 +478,7 @@ that the header opens and closes it, and the count stays on the header either wa
 
 Reloading the scene you already have open — which happens after every detach and every
 attach — is treated as a refresh, not a fresh start. Loose objects stay where they
-are, the camera does not move, and the colour mode is kept. Switching to a *different*
+are, the camera does not move, and the color mode is kept. Switching to a *different*
 scene clears placed objects and frames the new cloud as usual.
 
 ### Selection outline
@@ -495,7 +495,7 @@ Outlines are drawn in a scene of their own, rendered on the `render.pass.end` ev
 Potree draws `viewer.scene.scene` *before* the eye-dome-lighting pass, and that pass
 composites the point cloud over the whole frame — so an overlay added there is painted
 over by the points regardless of `depthTest`. WebGL also ignores line width, so the
-outline colours (white for selected, amber for locked, cyan for inspected) deliberately
+outline colors (white for selected, amber for locked, cyan for inspected) deliberately
 avoid the class palette; a blue outline is invisible against a blue car.
 
 A spawned instance is a **real `PointCloudOctree`** added to `viewer.scene.pointclouds`,
@@ -503,7 +503,7 @@ not an overlay — so it renders through the same pipeline as the scene and keep
 lighting, adaptive point size and the shared point budget.
 
 **Everything on screen is drawn identically.** `styleMaterial()` in `web/js/app.js` is the
-single definition of how a cloud looks — colour mode, ramp, value ranges, point size, size
+single definition of how a cloud looks — color mode, ramp, value ranges, point size, size
 mode, shape, opacity, elevation range, bounding box — and it is applied to the scene and
 every placed object together. Changing anything in the Rendering panel or the Mapping
 panel re-styles them all, and the settings survive a scene rebuild rather than snapping
@@ -553,13 +553,13 @@ sparse and a shrunken one clots together. **Resample when scaling** (on by defau
 transform panel) fixes that properly: on releasing the scale slider the object is rebuilt
 at its new size with the scene's point density, and the new octree is swapped in.
 
-Gaps are filled by inserting midpoints between neighbours — a midpoint of two nearby
+Gaps are filled by inserting midpoints between neighbors — a midpoint of two nearby
 surface points still lies on the surface, so nothing is invented — working coarse to fine,
 halving the search radius each pass until the target spacing is reached. New points inherit
-every attribute from the neighbour they came from rather than averaging, so class and
+every attribute from the neighbor they came from rather than averaging, so class and
 instance ids stay exact. Shrinking thins on a grid instead.
 
-Measured nearest-neighbour distance across 0.5x to 4x stays within 0.65-1.2x of the
+Measured nearest-neighbor distance across 0.5x to 4x stays within 0.65-1.2x of the
 scene's spacing, where stretching alone would degrade it linearly (4x the gaps at 4x the
 size). Results are cached per (object, scale, spacing) under
 `cache/<scene>/instances/<id>/scaled/`, and merging uses the resampled geometry.
@@ -568,11 +568,11 @@ Turn the toggle off to get plain stretching, where scale only multiplies coordin
 the object keeps exactly the points it started with.
 
 The value ranges are the subtle part. An instance octree carries its own per-object
-min/max, so a spawned car left to itself would stretch the colour ramp across only its own
-values and render the same number as a different colour than the scene does. Every cloud
+min/max, so a spawned car left to itself would stretch the color ramp across only its own
+values and render the same number as a different color than the scene does. Every cloud
 is given the *scene's* range instead; the instance's own range cancels out of Potree's
-normalisation, so identical values come out identically coloured. The categorical ramp is
-built once and shared, so per-class colour edits reach every cloud at the same time.
+normalization, so identical values come out identically colored. The categorical ramp is
+built once and shared, so per-class color edits reach every cloud at the same time.
 
 ### Attaching objects to the scene
 
@@ -609,7 +609,7 @@ line up with its points; run them again afterwards.
 > merged under `baked`, and `tools/verify_octree.mjs` accounts for those points instead
 > of reporting them as mismatches.
 
-Objects rotate and scale about an **anchor** at the centre of their footprint, at their
+Objects rotate and scale about an **anchor** at the center of their footprint, at their
 lowest point, rather than about the corner of their bounding cube — that is what makes
 dropping and spinning them feel right. (Potree puts an octree's origin at its bounding
 cube's minimum corner, so `src/objects/instances.mjs` records `anchorLocal` and the viewer
@@ -638,7 +638,7 @@ field yourself.
 
 The **Segmentation** tab sends the open scene's points to an external service and folds
 the labels it returns back into the scene as a `prediction` attribute — which then behaves
-like any other categorical field: colour bands, a legend, per-class counts, and a
+like any other categorical field: color bands, a legend, per-class counts, and a
 `prediction_score` scalar if the service supplies one.
 
 The points never pass through the browser. The viewer asks the server to run the request,
@@ -661,10 +661,10 @@ per-point parsing**:
 | array | dtype | shape |
 | --- | --- | --- |
 | `xyz` | float32 | `(3, N)` |
-| `rgb` | uint8 | `(3, N)` — only if the scene has colour |
+| `rgb` | uint8 | `(3, N)` — only if the scene has color |
 | `normal_x`, `normal_y`, `normal_z` | float32 | `(N,)` each — only if the scene has normals |
 
-**Only the observations go out.** Coordinates, colour and normals — nothing else. A field
+**Only the observations go out.** Coordinates, color and normals — nothing else. A field
 like `segment`, `instance`, `classification` or a previous `prediction` is an *answer*, not
 an input: a service that can see the ground truth can score perfectly without looking at the
 geometry, and an interpretability result measured that way says nothing about the model. It
@@ -674,7 +674,7 @@ to be, which is what makes two scenes comparable. The rule lives in one place,
 ceteris paribus.
 
 The payload panel lists what is being held back, so a missing `segment` reads as a decision
-rather than a bug. Normals can still be unticked individually; coordinates and colour
+rather than a bug. Normals can still be unticked individually; coordinates and color
 cannot.
 
 Reply with at least `labels` int32 `(N,)`, in the order the points were sent. `scores`
@@ -685,7 +685,7 @@ accepted too, for convenience while developing.
 end to end already *are* a C-contiguous `[3, N]` array, so nothing is transposed or
 interleaved on either side — `[N, 3]` would have been the slower choice. Coordinates go as
 float32 rather than float64, halving that array for sub-micron precision on a scene of any
-realistic size. A 760k-point scan is a single ~20 MiB POST — coordinates 8.7 MiB, colour 2.2 MiB, three
+realistic size. A 760k-point scan is a single ~20 MiB POST — coordinates 8.7 MiB, color 2.2 MiB, three
 normals 2.9 MiB each.
 
 `examples/segmentation_service.py` is a runnable reference receiver with the decode/encode
@@ -700,7 +700,7 @@ would be sent — every array with its dtype, shape and size — and normals can
 before sending. Confirming rewrites the scene's cached octree to add the
 prediction; running again replaces it, and re-converting from the PCD discards it.
 
-Point positions are untouched: the rebuild reuses the octree's existing quantisation grid,
+Point positions are untouched: the rebuild reuses the octree's existing quantization grid,
 so coordinates come out bit-identical.
 
 ### Serving a real model: Pointcept
@@ -717,13 +717,13 @@ docker/build_pointcept_image.sh            # -> pcit-pointcept:latest
 tools/serve_pointcept.sh --weight model_best.pth
 ```
 
-`tools/serve_pointcept.sh` on its own serves the catalogue's default entry, weights and
-all. **Without a catalogue** (`--models ""`) and without `--weight`, the config's
-architecture is built and left **randomly initialised** — it answers with the right number
+`tools/serve_pointcept.sh` on its own serves the catalog's default entry, weights and
+all. **Without a catalog** (`--models ""`) and without `--weight`, the config's
+architecture is built and left **randomly initialized** — it answers with the right number
 of logits and they mean nothing, which is useful for checking the plumbing and nothing
 else. The service says so at startup:
 
-    WARNING => No weight given; the model is randomly initialised.
+    WARNING => No weight given; the model is randomly initialized.
 
 Its options:
 
@@ -731,7 +731,7 @@ Its options:
 | --- | --- |
 | `--weight NAME` | checkpoint in `pointcept/weights/`; a bare filename is enough |
 | `--config PATH` | Pointcept config, relative to `pointcept/` (default: LitePT-v1 small) |
-| `--class-names PATH` | class-name JSON; overrides the catalogue entry's |
+| `--class-names PATH` | class-name JSON; overrides the catalog entry's |
 | `--port N` | host port (default: 8500) |
 | `--device D` | `cuda`, `cuda:N` or `cpu` |
 | `--image REF` | docker image (default: the locally built one, else the published one) |
@@ -834,7 +834,7 @@ A few things worth knowing:
   `spconv.SparseConvTensor` expects *unique* voxel indices, so if you serve one of those and
   see nonsense, that is the reason.
 - **Ceteris paribus canonicalises once, then moves the object.** Running the scene-level
-  transform per step would let `CenterShift` re-centre the whole cloud as the object moves —
+  transform per step would let `CenterShift` re-center the whole cloud as the object moves —
   which is exactly the confound the sweep exists to rule out. Everything except the masked
   points is bit-identical between positions.
 - **The sweep replies with `logits`, not `probs`**, so the viewer applies the softmax itself
@@ -842,7 +842,7 @@ A few things worth knowing:
 - **Gradients go through spconv layers in training mode.** In eval mode spconv runs a raw
   inference kernel that records no autograd, so a SpUNet's saliency used to stop about a
   voxel past the object. Every gradient-based method (saliency, ablation, feature
-  visualisation) flips only the sparse conv modules to training mode while it runs.
+  visualization) flips only the sparse conv modules to training mode while it runs.
   BatchNorm stays in eval, so predictions don't change.
 - **Saliency is input × gradient** of the object's mean logit for the chosen class, taken
   with respect to the input features, from one forward and one backward. That is Captum's
@@ -874,18 +874,18 @@ question in a room with no lamp. The names come from the sidecar at request time
 the prediction itself instead, which is the set of ids the model actually returned.
 
 Pick the object, the class, the **Sweep axis**, and a range (from / to / steps). X and Y
-are absolute coordinates of the object's footprint centre; Z is the absolute height of
-its lowest point, all in metres. The other two coordinates, object geometry, colour,
+are absolute coordinates of the object's footprint center; Z is the absolute height of
+its lowest point, all in meters. The other two coordinates, object geometry, color,
 normals and background stay fixed. Each axis starts with the scene's bounds and remembers
 its edited range while the scene is open. Z is selected by default.
 
 The second row of the axis picker — **X / Y / Z rotation** — turns the object instead of
 moving it: the range is an angle in degrees (default −180…180) about that axis, through
-the object's bounding-box centre, and 0° is the object as scanned. Its normals turn with
-it, since both colour and normals are model inputs and a turned object with unturned
+the object's bounding-box center, and 0° is the object as scanned. Its normals turn with
+it, since both color and normals are model inputs and a turned object with unturned
 normals would be a different object. Hovering a step draws the ghost at that angle.
 
-The result appears as a line chart with a table view beside it, labelled with the axis
+The result appears as a line chart with a table view beside it, labeled with the axis
 used for that run. Nothing is written to the scene — the octree is read but never rebuilt.
 Sweeps accept 2–256 steps in the controls; explicit API position lists accept 1–256.
 
@@ -915,7 +915,7 @@ The service moves the masked points itself and replies with
 
 where M is `mask.sum()` and the columns follow the masked points in ascending index order
 — exactly `xyz[:, mask.astype(bool)]`. Send `probs` with the same shape instead if your
-model already normalises; the viewer applies the softmax otherwise.
+model already normalizes; the viewer applies the softmax otherwise.
 
 Sending the scene once rather than once per position is what makes this affordable: a
 nine-step sweep over a 422k-point scan is a single 23 MiB request with 11 MiB back, not
@@ -951,7 +951,7 @@ hardest for A over B, and segment the scene again.**
 Pick the object, class A ("what it is now"), class B ("what it might become"), a method and
 how many points to take away. The result is three small clouds — attribution for A, for B,
 and A − B with the removed points *absent* — over a shared diverging ramp, blue for "argues
-against" and red for "argues for", with a grey midpoint so "no opinion" recedes. Drag any
+against" and red for "argues for", with a gray midpoint so "no opinion" recedes. Drag any
 frame to orbit all three. They use the same camera as the library thumbnails, so an object
 faces the same way in both — a panel apart, two views that disagreed about handedness would
 be a trap. Underneath, the object's mean probability for both classes before
@@ -963,7 +963,7 @@ the next run.
 
 #### Switching the model without restarting
 
-The service can carry a **catalogue** of models it is allowed to load,
+The service can carry a **catalog** of models it is allowed to load,
 [`config/models.json`](config/models.json), and expose two endpoints for it:
 
 ```bash
@@ -976,7 +976,7 @@ curl -s -X POST -d '{"model":"ptv3-s3dis13"}' http://127.0.0.1:8500/models
 
 The viewer proxies both as `GET`/`POST /api/inference/models`, and the app bar shows a
 **Model** dropdown at its right end, beside the **Endpoint** field, so both are in view from every tab, with a
-**re-scan** beside it: the catalogue is fetched when the page loads, which is the wrong
+**re-scan** beside it: the catalog is fetched when the page loads, which is the wrong
 moment if the service was not up yet, and re-asking also picks up an edited `models.json` without a restart on either side. Each entry names its config, checkpoint and
 class names:
 
@@ -1005,7 +1005,7 @@ disagree about it, and `fallback_class_names` can only guess from the config's d
 class. So the names travel with the model, and switching model switches the legend with it
 rather than leaving the old words over new numbers.
 
-The catalogue is **re-read on every request**, so adding a checkpoint or fixing a wrong
+The catalog is **re-read on every request**, so adding a checkpoint or fixing a wrong
 config costs no restart. A failed load leaves the previous model serving — the new engine is
 built before the old one is let go, and the error comes back to the caller:
 
@@ -1015,7 +1015,7 @@ POST /models {"model": "ptv3-s3dis13"}
    model: litept-scannet20     <- still loaded, still answering
 ```
 
-That is a real example: the first version of the catalogue pointed that checkpoint at
+That is a real example: the first version of the catalog pointed that checkpoint at
 `-0-base.py` when it wants `-1-rpe.py`. GPU memory is returned on a successful switch —
 measured 11.8 GiB → 1.6 GiB going from PTv3 back to LitePT.
 
@@ -1079,19 +1079,19 @@ sit on a shared manifold for this model — and a sofa with four fifths of its p
 a sparse blob, not a chair.
 
 Attribution defaults to `both` (geometry and features) for this experiment rather than the
-server's `--saliency-input`: removing a point takes away its position as well as its colour,
-and a colour-only ranking measurably did not rank — it was the first version of the table
+server's `--saliency-input`: removing a point takes away its position as well as its color,
+and a color-only ranking measurably did not rank — it was the first version of the table
 above, and the control beat it.
 
-### Interpretability: feature visualisation
+### Interpretability: feature visualization
 
-What does a class look like to the model? **Visualise** optimises a cloud with Adam to
-maximise one class's mean logit — activation maximisation, with no scene involved at all.
+What does a class look like to the model? **Visualize** optimizes a cloud with Adam to
+maximize one class's mean logit — activation maximization, with no scene involved at all.
 Pick a class, a lattice size, a number of steps and a sparsity; the result is a cloud you
 can orbit, and the logit before and after. It is the one request that sends no points: the
 service builds the input itself, so the payload is a header and nothing else.
 
-**Geometry is optimised as occupancy, not by moving points.** Moving them cannot work here:
+**Geometry is optimized as occupancy, not by moving points.** Moving them cannot work here:
 the backbone turns coordinates into `grid_coord`, then an integer z-order code, then an
 `argsort` — a permutation, which has no derivative with respect to position. So the points
 sit one per voxel of a fixed cube and each carries a learnable occupancy in 0..1 that scales
@@ -1101,18 +1101,18 @@ the whole cube.
 
 **Every mode is selectable in the UI from the *Method* box.** Two of the gradient-free
 ones do not work; they are kept because the negative result is the useful part. Measured on
-LitePT/ScanNet, maximising `chair` from a noise cloud, against a **real** ScanNet chair at
+LitePT/ScanNet, maximizing `chair` from a noise cloud, against a **real** ScanNet chair at
 +4.8 … +5.8 mean logit per instance:
 
 | mode | what it does | logit |
 | --- | --- | --- |
-| (default, gradient) | occupancy + colours on a lattice | −3.1 → **+3.1** |
+| (default, gradient) | occupancy + colors on a lattice | −3.1 → **+3.1** |
 | `grow` | add 3–5 points beside existing ones, from 10 seeds | −7.54 → **+2.99** |
 | `plane` | the same, but each individual proposes in its own plane | −5.11 → **+4.96** |
 | `shell` | the same, plane made local, interior forbidden | −6.12 → **+4.7 … +6.6** |
-| `prune` | carve neighbourhoods out of a dense cube's boundary | −5.30 → **−0.64** |
-| `search` | (1+1) hill climb on positions and colours | −5.04 → −4.78 |
-| `es` | antithetic NES on positions and colours | never improved |
+| `prune` | carve neighborhoods out of a dense cube's boundary | −5.30 → **−0.64** |
+| `search` | (1+1) hill climb on positions and colors | −5.04 → −4.78 |
+| `es` | antithetic NES on positions and colors | never improved |
 
 Moving points fails on dimensionality: 4096 points is ~37k free parameters, and a few
 thousand forward passes is nowhere near what a zeroth-order method needs.
@@ -1123,7 +1123,7 @@ improved. It reaches +2.99 with 350 points — level with the gradient route, fr
 passes alone, in 8 seconds.
 
 Locality is the whole of it, and the control says so: widen the proposal radius to cover
-the entire cube, so the new points are no longer neighbours, and the same search ends at
+the entire cube, so the new points are no longer neighbors, and the same search ends at
 −6.79. A ~9.8 logit gap between "add beside" and "add anywhere". The radius matters in the
 same direction as for carving — 0.05 m reaches +1.15, 0.10 m reaches +2.99 — and growing
 past a few hundred points stops helping (0.20 m, 1,210 points, +2.66).
@@ -1145,17 +1145,17 @@ any real amount out of the plane undoes it: 0.1 already measures 0.353, which is
 
 **`shell` builds a hollow surface, and it buys nothing.** Real objects in these datasets
 are scans: shells, not solids. Voxelised at the model's 0.02 m, a real ScanNet chair has
-**12.5** neighbours within two voxels — what a flat surface sampled on that grid gives,
+**12.5** neighbors within two voxels — what a flat surface sampled on that grid gives,
 π·2² ≈ 12.6 — with a local thickness (λ₃/Σλ) of 0.02…0.11. A cloud from `grow` has **6.9**
-neighbours at thickness 0.19: half-empty *and* three-dimensional. So `shell` adds points
+neighbors at thickness 0.19: half-empty *and* three-dimensional. So `shell` adds points
 only at the frontier of the sheet, in the parent's own tangent plane (PCA of its
-neighbours), exactly one spacing away, and refuses a candidate landing where *neighbours
+neighbors), exactly one spacing away, and refuses a candidate landing where *neighbors
 when full* points already sit. The parent's tangent normal is written into the point's
 `normal` feature, the one place in the whole method where geometry and features agree.
 
 It does what it says and the logit does not care:
 
-| | neighbours | thickness | logit |
+| | neighbors | thickness | logit |
 | --- | --- | --- | --- |
 | real chair | 12.5 | 0.024 | +4.8 … +5.8 |
 | `shell`, out-of-plane 0 | 6.6 | **0.000** | **−1.72** |
@@ -1167,7 +1167,7 @@ Two things to read there. With no out-of-plane share the sheet is a *perfect* pl
 thickness 0.000 — because the PCA normal is self-reinforcing: once flat, the tangent plane
 never tilts and the surface can never fold. A flat patch is a wall, and it scores −1.72.
 Letting enough of the direction out of the plane to fold it (0.5) reaches the real chair's
-neighbour count, the statistic this mode was built to hit, but by then the thickness is
+neighbor count, the statistic this mode was built to hit, but by then the thickness is
 back in blob territory. Density and hollowness cannot both be had this way.
 
 And across seeds the logit is `grow` again: +6.61 / +4.92 / +4.69 against grow's +4.83 /
@@ -1177,16 +1177,16 @@ solid, keeping the shape: #4 goes +4.88 → +3.77, #5 goes +4.44 → +3.07. **Be
 worth about 1.2 logit**, and constraining the search to guarantee it costs about as much
 as it pays.
 
-Why building beats carving: growth only ever creates neighbourhoods that the previous
+Why building beats carving: growth only ever creates neighborhoods that the previous
 step already approved, so structure accumulates. Carving starts from noise whose local
-neighbourhoods are all wrong and can only delete, never fix them.
+neighborhoods are all wrong and can only delete, never fix them.
 
 **`prune` does something, but less.** It deletes *regions*, not points: pick a point
 on the outside of a dense cube, remove everything within a radius of it, keep the cut if
 the logit improved — carving a stone rather than sieving sand. Deleting scattered points
 buys nothing (an earlier version cut the 10% lowest-scoring points for +0.03), because a
-per-point model reads each voxel's neighbourhood and scattering holes leaves those
-neighbourhoods unchanged. Removing a region changes them, and leaves faces and edges, which
+per-point model reads each voxel's neighborhood and scattering holes leaves those
+neighborhoods unchanged. Removing a region changes them, and leaves faces and edges, which
 is what a surface scan is.
 
 The bite has to be big: radius 0.05 m moved nothing, 0.10 m reached −4.96, 0.30 m reached
@@ -1200,27 +1200,27 @@ the gradient route's +3.1 and from a real chair's +4.8.
 Two things to read it correctly. A voxel at occupancy 0 is not quite an empty voxel: it is
 still in the sequence the attention runs over, just with null features. And the result of a
 *segmentation* model is a texture, not an object — per-point supervision gives each point a
-logit that depends on its own neighbourhood, so maximising the mean yields locally
+logit that depends on its own neighborhood, so maximizing the mean yields locally
 class-like material spread through the cube rather than a silhouette.
 
 ### Interpretability: saliency
 
 **Compute saliency** asks the service for one scalar per point about the focused object,
 by one of the [four methods](#methods). It arrives as a scalar field and behaves like any
-other — pick it in **Colour by**, get a ramp and a min/max range slider.
+other — pick it in **Color by**, get a ramp and a min/max range slider.
 
 **One field per (method, object, class).** The attribute is named
 `saliency_<method>_<object>[_c<class>]`, so switching method *adds* a scale rather than
 overwriting the last one — comparing two attributions means having both on the scene at
 once. Re-running the same combination replaces that one, which is what running it again
-means. The Saliency block lists every field the scene carries with a **Colour by** button
+means. The Saliency block lists every field the scene carries with a **Color by** button
 each:
 
 ```
 3 saliency fields
-  integrated gradients · chair    object #3 · max 1.000 · 16:44:38   [Colour by]
-  input × gradient · sofa         object #3 · max 1.000 · 16:44:36   [Colour by]
-  integrated gradients · sofa     object #3 · max 1.000 · 16:44:35   [Colour by]
+  integrated gradients · chair    object #3 · max 1.000 · 16:44:38   [Color by]
+  input × gradient · sofa         object #3 · max 1.000 · 16:44:36   [Color by]
+  integrated gradients · sofa     object #3 · max 1.000 · 16:44:35   [Color by]
 ```
 
 The scene goes out with the same `mask` marking the object, under
@@ -1237,17 +1237,17 @@ The field is **signed**: positive means the point pushed the model toward the cl
 negative means it pushed away, zero means it did not matter. An absolute value would call
 the last two the same thing, which is exactly the distinction an attribution exists to make.
 
-Signed fields open on a **diverging ramp** — blue for *argues against*, grey for *no
+Signed fields open on a **diverging ramp** — blue for *argues against*, gray for *no
 opinion*, red for *argues for* — with the range **symmetric about zero**, because Potree
-maps `[lo, hi]` linearly onto the ramp and an asymmetric range would put the neutral colour
-somewhere other than zero. A **Centre on 0** button restores that after dragging. The two
+maps `[lo, hi]` linearly onto the ramp and an asymmetric range would put the neutral color
+somewhere other than zero. A **Center on 0** button restores that after dragging. The two
 poles are a validated pair (ΔE 19.2 protan, 29.0 normal against this surface), and the ramp
 is generated by the same function the ablation frames use, so a map reads identically in
 both places. Any field that spans zero gets this treatment, `normal_x` included.
 
 It also opens on a **robust** range rather than the full one. Attribution is long-tailed:
 on a real run the extremes were ±1.0 while the 98th percentile of magnitude was ±0.031, so
-scaling to the extremes showed one grey cloud. The analysis records where the ramp should
+scaling to the extremes showed one gray cloud. The analysis records where the ramp should
 open; the full span is still a drag away.
 
 **Every scalar keeps its own ramp and its own range.** Setting `normal_x` to viridis leaves
@@ -1256,11 +1256,11 @@ scene stays open.
 
 **What the scalar measures and how it is aggregated is entirely the service's business.**
 The viewer makes no assumptions: it carries the numbers back, records their range, and
-hands them to the colour pipeline. Both reply shapes are accepted, so a method that only
+hands them to the color pipeline. Both reply shapes are accepted, so a method that only
 scores the object costs no more than one that scores the whole cloud.
 
 `prediction`, `prediction_score` and every saliency field coexist happily — they are
-separate attributes and any of them can be the active colour mode.
+separate attributes and any of them can be the active color mode.
 
 **Taking them off again.** Each field costs 8 bytes per point in the octree, so they are
 worth clearing when you are done: **✕** on a row removes that one, **clear all** in the
@@ -1304,7 +1304,7 @@ octree, the object library, the interpretability tools — is unaware of the dif
 
 All three PCL encodings are read natively in JS: `ascii`, `binary` and
 `binary_compressed` (including the LZF decoder, cross-checked against reference liblzf).
-Points with a non-finite coordinate — common in organised clouds — are dropped and
+Points with a non-finite coordinate — common in organized clouds — are dropped and
 reported in the scene details panel.
 
 ### Directories of `.npy`
@@ -1315,7 +1315,7 @@ pipelines export for ScanNet, ScanNet200, S3DIS and friends:
 ```
 scenes/scannet_subset/val/scene0011_00/
     coord.npy       float32 (N, 3)   ->  x, y, z
-    color.npy       uint8   (N, 3)   ->  r, g, b        (becomes RGB colour)
+    color.npy       uint8   (N, 3)   ->  r, g, b        (becomes RGB color)
     normal.npy      float32 (N, 3)   ->  normal_x/y/z   (three scalar fields)
     segment20.npy   int64   (N,)     ->  segment20      (categorical)
     segment200.npy  int64   (N,)     ->  segment200     (categorical)
@@ -1328,7 +1328,7 @@ arrays loads without code changes. Multi-column arrays are de-interleaved into o
 contiguous field each.
 
 **Only the arrays that are there are used.** ScanNet's test split ships just
-coord/color/normal with the labels withheld, and it loads fine: RGB and normals to colour
+coord/color/normal with the labels withheld, and it loads fine: RGB and normals to color
 by, no class legend, no object library, and the interpretability panel says plainly that
 the scene has no instance field.
 
@@ -1355,11 +1355,11 @@ detail first.
 
 Two encoding details are load-bearing, both dictated by Potree's decoder:
 
-- **Generic scalars are written as `double`.** Potree only normalises an attribute into
-  0..1 when its type is wider than 4 bytes, and the generic colour path assumes a
-  normalised input. A `uint16` label would reach the shader raw and clamp to solid colour.
+- **Generic scalars are written as `double`.** Potree only normalizes an attribute into
+  0..1 when its type is wider than 4 bytes, and the generic color path assumes a
+  normalized input. A `uint16` label would reach the shader raw and clamp to solid color.
 - **`classification` stays `uint8`.** Its shader path indexes a 256-entry LUT with the raw
-  value, so it must *not* be normalised. Class values are remapped to a dense `0..N-1`
+  value, so it must *not* be normalized. Class values are remapped to a dense `0..N-1`
   index, which is why label ids like `10000` still work.
 
 `tools/verify_octree.mjs` re-implements Potree's `parseHierarchy`, `createChildAABB` and
@@ -1374,7 +1374,7 @@ point. Run it after touching the converter.
 scenes/          your scenes: .pcd files, or folders of .npy arrays  (untracked)
 config/
   app.json       server, dataset roots, inference endpoint, conversion defaults
-  <id>/classes.json   class names + colours, keyed by scene id
+  <id>/classes.json   class names + colors, keyed by scene id
 cache/           generated octrees, one folder per scene                (untracked)
 examples/        reference segmentation service (documents the wire format)
 tools/           viewer build, demo scenes, octree verifier
@@ -1396,8 +1396,8 @@ src/
 
   scene/         a scene as the app understands it
     registry.mjs   discovery, ids, class configs
-    fields.mjs     sorts raw fields into position / colour / scalar / categorical
-    palette.mjs    colours for classes
+    fields.mjs     sorts raw fields into position / color / scalar / categorical
+    palette.mjs    colors for classes
     convert.mjs    source cloud -> octree + scene.json  (also the CLI)
     attributes.mjs adds scalar fields to an already-converted scene
 
@@ -1417,7 +1417,7 @@ src/
     predict.mjs  saliency.mjs  ceteris.mjs
 
 web/             front-end (vendor/potree is generated, not committed)
-  js/app.js        scene browser, colouring, rendering controls
+  js/app.js        scene browser, coloring, rendering controls
   js/instances.js  object library, placement, transforms, inspect and detach
   js/segmentation.js  the segmentation and interpretability tab
   js/util.js       DOM helpers, thumbnails, modal dialogs

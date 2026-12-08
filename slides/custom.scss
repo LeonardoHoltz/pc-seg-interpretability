@@ -1,0 +1,354 @@
+/*-- scss:defaults --*/
+// Palette — dark, matches the tool's own UI
+$accent: #5aa9ff;       // primary accent (links, borders, rules)
+$accent-soft: #9ec5ff;  // lighter accent for labels and notes
+$body-bg: #0e1116;
+$body-color: #e8ecf1;
+$link-color: $accent;
+$selection-bg: #2a4a73;
+
+$presentation-heading-color: #ffffff;
+$presentation-heading-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+$presentation-font-size-root: 30px;
+
+/*-- scss:rules --*/
+.reveal h1,
+.reveal h2,
+.reveal h3 {
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.reveal h2 {
+  border-bottom: 2px solid rgba($accent, 0.35);
+  padding-bottom: 0.2em;
+  margin-bottom: 0.5em;
+}
+
+// Keep content clear of the slide number / bottom edge
+.reveal .slides section {
+  padding-bottom: 0.6em;
+}
+
+// Title slide
+#title-slide .title {
+  font-size: 1.5em;
+  color: #ffffff;
+}
+#title-slide .subtitle {
+  color: $accent-soft;
+  font-style: italic;
+  margin-top: 0.3em;
+}
+#title-slide .quarto-title-author-name {
+  color: $body-color;
+  font-size: 0.8em;
+  text-align: center;
+}
+
+// 2×2 author grid with the institute centered on its own line below.
+// Quarto nests the single institute as .quarto-title-affiliation inside
+// the first author, so we grid the 4 authors 2×2 and lift the affiliation
+// out of flow to span the full width underneath.
+#title-slide .quarto-title-authors {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  align-items: start;
+  column-gap: 2.5em;
+  row-gap: 0.35em;
+  position: relative;
+  padding-bottom: 2.6em;
+  max-width: 720px;
+  margin: 0.4em auto 0;
+}
+#title-slide .quarto-title-author {
+  white-space: nowrap;
+}
+#title-slide .quarto-title-affiliation {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  color: #b8c2cf;
+  font-size: 0.7em;
+}
+
+// Emphasis boxes
+.highlight-box {
+  background: rgba($accent, 0.12);
+  border-left: 4px solid $accent;
+  border-radius: 6px;
+  padding: 0.6em 0.9em;
+  margin-top: 0.6em;
+}
+
+.center-note {
+  text-align: center;
+  color: $accent-soft;
+  font-style: italic;
+  margin-top: 0.6em;
+}
+
+.reveal .slide.center,
+.reveal section.center {
+  text-align: center;
+}
+
+// Figures — never overflow into captions or the slide number
+.reveal img {
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.reveal figure img {
+  margin-bottom: 0.2em;
+}
+
+.reveal figcaption {
+  font-size: 0.5em;
+  color: #9aa7b4;
+}
+
+.reveal .columns {
+  align-items: center;
+}
+
+// Proposal / contribution cards (merged slide)
+.card-row {
+  display: flex;
+  gap: 1em;
+  margin-top: 0.4em;
+}
+.prop-card {
+  flex: 1;
+  background: rgba($accent, 0.08);
+  border: 1px solid rgba($accent, 0.3);
+  border-top: 3px solid $accent;
+  border-radius: 8px;
+  padding: 0.7em 0.8em;
+  font-size: 0.8em;
+}
+.prop-card .ct {
+  display: block;
+  font-weight: 700;
+  font-size: 1.05em;
+  color: $accent-soft;
+  margin-bottom: 0.3em;
+}
+
+// Full-width callout footer (e.g. "then re-run segmentation")
+.callout-footer {
+  background: rgba($accent, 0.12);
+  border: 1px dashed rgba($accent, 0.5);
+  border-radius: 6px;
+  padding: 0.4em 0.8em;
+  margin-top: 0.7em;
+  text-align: center;
+}
+
+// Simple horizontal architecture diagram
+.arch {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.4em;
+  margin-top: 0.8em;
+}
+.arch .box {
+  flex: 1;
+  background: rgba($accent, 0.08);
+  border: 1px solid rgba($accent, 0.35);
+  border-radius: 8px;
+  padding: 0.7em 0.5em;
+  text-align: center;
+}
+.arch .box .t {
+  display: block;
+  font-weight: 700;
+  color: $accent-soft;
+  margin-bottom: 0.15em;
+}
+.arch .box .s {
+  display: block;
+  font-size: 0.62em;
+  color: #aab4c0;
+}
+.arch .link {
+  display: flex;
+  align-items: center;
+  color: $accent;
+  font-size: 1.6em;
+  font-weight: 700;
+}
+
+// Diverging saliency colorbar legend
+.colorbar {
+  margin: 0.5em auto 0;
+  max-width: 520px;
+}
+.colorbar .bar {
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #3b6fff 0%, #8a93a3 50%, #ff4d4d 100%);
+}
+.colorbar .ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.5em;
+  color: #c3ccd6;
+  margin-top: 0.2em;
+}
+
+// Slide 2 (Contexto): key terms pop, the two views fill the slide
+.ctx strong, .ctx2 strong { color: $accent-soft; }
+.ctx img { max-height: 52vh; margin: 0 auto 4px; }
+.ctx .quarto-figure { margin-bottom: 0; }
+.ctx figure { margin: 0.2em 0; }
+.ctx figcaption { font-size: 0.65em; margin: 0; text-align: center; color: $accent-soft; }
+
+// Slide 3 (Contexto): one chair alone, then the room assembling around it
+.ctx2 img.obj-solo { height: 40vh; width: auto; max-height: none; box-shadow: none; border-radius: 0; }
+.ctx2 .columns { align-items: start; }
+.lead-note { font-size: 0.85em; margin-top: 0.4em; }
+.lead-note p { margin: 0; }
+.ctx2 .highlight-box { font-size: 0.8em; margin-top: 0.5em; padding: 0.4em 0.9em; }
+.ctx2 .highlight-box p { margin: 0; }
+// Layers share one viewBox, so stacking them rebuilds the scene; the first sets the height.
+.scene-stack { position: relative; max-width: 500px; margin: 0.4em auto 0; }
+.scene-stack img {
+  position: absolute; top: 0; left: 0; width: 100%;
+  max-height: none; box-shadow: none; border-radius: 0; margin: 0;
+}
+.scene-stack img:first-child { position: relative; display: block; }
+.ctx2 .question {
+  text-align: center;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: $accent-soft;
+  margin: -0.2em 0 0.3em;
+}
+.ctx2 .question p { margin: 0; }
+// The slide's closing question: centred and quiet, not another box
+.ctx2 .closing-question {
+  text-align: center;
+  font-size: 0.85em;
+  font-style: italic;
+  color: $body-color;
+  border-top: 1px solid rgba($accent, 0.35);
+  padding-top: 0.3em;
+  margin-top: 0.3em;
+  text-wrap: balance;
+}
+.ctx2 .closing-question p { margin: 0; }
+
+// Proposal slide: one picture per contribution, same height so the cards line up
+.contrib .prop-card img {
+  display: block;
+  width: 100%;
+  height: 250px;
+  object-fit: contain;
+  margin: 0.2em 0 0.4em;
+  box-shadow: none;
+  cursor: zoom-in;
+}
+.contrib .prop-card p { margin: 0; }
+
+// Slide 4 (trabalhos anteriores): between default and .smaller
+.reveal .slides section.related { font-size: 0.9em; }
+.related li { margin-bottom: 0.35em; }
+
+// Slide 6 (arquitetura): proposal-style cards joined by arrows
+.pipeline > p { display: flex; align-items: center; margin: 0; color: $accent; font-size: 1.6em; font-weight: 700; }
+.contrib.pipeline .prop-card img { height: 220px; }
+.pipeline + ul { margin-top: 0.8em; }
+
+// Slide 7 (objeto): library → object → info card → loose-object card
+.objflow .prop-card { padding: 0.5em 0.6em; }
+.contrib.objflow .prop-card img { height: 330px; }
+.objflow > .prop-card:nth-child(1), .objflow > .prop-card:nth-child(3) { flex: 0.8; }
+.objflow > .prop-card:nth-child(5) { flex: 1.45; }
+.objflow > p { font-size: 1.3em; }
+.objflow + .callout-footer { font-size: 0.8em; }
+
+// Small source line pinned to the bottom of a slide
+.reveal .source-note {
+  position: absolute;
+  left: 0; right: 0; bottom: 0.3em;
+  font-size: 0.42em;
+  color: #8a96a3;
+  text-align: center;
+}
+.reveal .source-note p { margin: 0; }
+.reveal .source-note a { color: #9ec5ff; }
+
+// Slide 8 (ceteris paribus): two big views of the sweep in an empty room
+.cp-row { display: flex; gap: 1em; align-items: flex-end; margin-top: 0.5em; }
+.cp-fig { flex: 1; text-align: center; font-size: 0.8em; }
+.cp-fig.wide { flex: 1.55; }
+.cp-fig img { width: 100%; max-height: 52vh; box-shadow: none; border-radius: 0; }
+.cp-fig p { margin: 0.2em 0 0; }
+.cp > p:first-of-type { margin-top: 0; }
+
+// Slide 9 (saliência): colorbar sits right under the picture
+.sal .columns { align-items: center; }
+.sal img { display: block; width: 100%; max-width: 100%; height: auto; max-height: none; margin: 0; }
+.sal .colorbar { margin: 0.3em auto 0; max-width: 100%; }
+.sal .sal-caption { display: block; font-size: 0.5em; color: #9aa7b4; text-align: center; margin-top: 0.3em; }
+
+// Slide 10 (estudo de caso): 2 x 4 matrix, scenes in rows, RGB / GT / predictions in columns
+.qual-grid {
+  display: grid;
+  grid-template-columns: 2.2em repeat(4, 1fr);
+  gap: 0.35em 0.5em;
+  align-items: center;
+  margin-top: 0.3em;
+}
+.qual-grid > p { margin: 0; }
+.qual-grid img { display: block; width: 100%; height: auto; max-height: none; margin: 0; box-shadow: none; cursor: zoom-in; }
+.qual-grid .qh { display: block; text-align: center; font-weight: 700; font-size: 0.85em; color: #9ec5ff; }
+.qual-grid .qr {
+  display: block; writing-mode: vertical-rl; transform: rotate(180deg);
+  text-align: center; font-weight: 700; font-size: 0.85em; color: #9ec5ff;
+}
+.qual > p:first-of-type { margin: 0 0 0.2em; }
+
+// Slide 11 (resultado 1): picture left, chart + side view right
+.cpres .columns { align-items: start; }
+.cpres img { display: block; width: 100%; height: auto; max-height: none; margin: 0 auto; }
+.cpres .cp-note { display: block; font-size: 0.72em; margin-top: 0.5em; color: #c3ccd6; }
+.cpres .highlight-box { font-size: 0.78em; margin-top: 0.4em; padding: 0.4em 0.8em; }
+.cpres .highlight-box p { margin: 0; }
+
+// Slide 10: pop-ups over the kitchen predictions, a ring on the toilet and a bubble under the picture
+.qual-grid .qcell { position: relative; }
+.qual-grid .qcell > p { margin: 0; }
+.qual-grid .qring {
+  position: absolute; left: 52%; top: 52%; width: 22%; aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  border: 5px solid var(--pop); box-shadow: 0 0 18px 4px var(--pop), inset 0 0 10px var(--pop); pointer-events: none;
+}
+.qual-grid .qpop {
+  position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%);
+  width: 100%; box-sizing: border-box; z-index: 5; text-align: center; font-size: 0.72em; line-height: 1.2;
+  background: var(--pop-bg); color: #ffffff; font-weight: 600; border: 3px solid var(--pop); border-radius: 8px; padding: 0.35em 0.55em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.qual-grid .qpop p { margin: 0; }
+.qual-grid .qpop::before {
+  content: ""; position: absolute; left: 50%; top: -10px; transform: translateX(-50%);
+  border: 11px solid transparent; border-top: 0; border-bottom-color: var(--pop); top: -13px;
+}
+.qual-grid .neg { --pop: #ff2d2d; --pop-bg: #5a1414; }
+.qual-grid .pos { --pop: #1f8bff; --pop-bg: #0f2f5c; }
+
+// Slide 12 (resultado 2): 2 x 4 saliency matrix; one crop shape so both rows line up
+.sal-grid img { aspect-ratio: 5 / 4; object-fit: cover; }
+.salres > p:first-of-type { margin: 0 0 0.2em; }
+.salres .colorbar { max-width: 560px; margin-top: 0.4em; }
+.salres .center-note { font-size: 0.8em; margin-top: 0.3em; }
+.salres .center-note p { margin: 0; }
