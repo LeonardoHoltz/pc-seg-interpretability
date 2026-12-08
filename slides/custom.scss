@@ -266,3 +266,89 @@ $presentation-font-size-root: 30px;
 .pipeline > p { display: flex; align-items: center; margin: 0; color: $accent; font-size: 1.6em; font-weight: 700; }
 .contrib.pipeline .prop-card img { height: 220px; }
 .pipeline + ul { margin-top: 0.8em; }
+
+// Slide 7 (objeto): library → object → info card → loose-object card
+.objflow .prop-card { padding: 0.5em 0.6em; }
+.contrib.objflow .prop-card img { height: 330px; }
+.objflow > .prop-card:nth-child(1), .objflow > .prop-card:nth-child(3) { flex: 0.8; }
+.objflow > .prop-card:nth-child(5) { flex: 1.45; }
+.objflow > p { font-size: 1.3em; }
+.objflow + .callout-footer { font-size: 0.8em; }
+
+// Small source line pinned to the bottom of a slide
+.reveal .source-note {
+  position: absolute;
+  left: 0; right: 0; bottom: 0.3em;
+  font-size: 0.42em;
+  color: #8a96a3;
+  text-align: center;
+}
+.reveal .source-note p { margin: 0; }
+.reveal .source-note a { color: #9ec5ff; }
+
+// Slide 8 (ceteris paribus): two big views of the sweep in an empty room
+.cp-row { display: flex; gap: 1em; align-items: flex-end; margin-top: 0.5em; }
+.cp-fig { flex: 1; text-align: center; font-size: 0.8em; }
+.cp-fig.wide { flex: 1.55; }
+.cp-fig img { width: 100%; max-height: 52vh; box-shadow: none; border-radius: 0; }
+.cp-fig p { margin: 0.2em 0 0; }
+.cp > p:first-of-type { margin-top: 0; }
+
+// Slide 9 (saliência): colorbar sits right under the picture
+.sal .columns { align-items: center; }
+.sal img { display: block; width: 100%; max-width: 100%; height: auto; max-height: none; margin: 0; }
+.sal .colorbar { margin: 0.3em auto 0; max-width: 100%; }
+.sal .sal-caption { display: block; font-size: 0.5em; color: #9aa7b4; text-align: center; margin-top: 0.3em; }
+
+// Slide 10 (estudo de caso): 2 x 4 matrix, scenes in rows, RGB / GT / predictions in columns
+.qual-grid {
+  display: grid;
+  grid-template-columns: 2.2em repeat(4, 1fr);
+  gap: 0.35em 0.5em;
+  align-items: center;
+  margin-top: 0.3em;
+}
+.qual-grid > p { margin: 0; }
+.qual-grid img { display: block; width: 100%; height: auto; max-height: none; margin: 0; box-shadow: none; cursor: zoom-in; }
+.qual-grid .qh { display: block; text-align: center; font-weight: 700; font-size: 0.85em; color: #9ec5ff; }
+.qual-grid .qr {
+  display: block; writing-mode: vertical-rl; transform: rotate(180deg);
+  text-align: center; font-weight: 700; font-size: 0.85em; color: #9ec5ff;
+}
+.qual > p:first-of-type { margin: 0 0 0.2em; }
+
+// Slide 11 (resultado 1): picture left, chart + side view right
+.cpres .columns { align-items: start; }
+.cpres img { display: block; width: 100%; height: auto; max-height: none; margin: 0 auto; }
+.cpres .cp-note { display: block; font-size: 0.72em; margin-top: 0.5em; color: #c3ccd6; }
+.cpres .highlight-box { font-size: 0.78em; margin-top: 0.4em; padding: 0.4em 0.8em; }
+.cpres .highlight-box p { margin: 0; }
+
+// Slide 10: pop-ups over the kitchen predictions, a ring on the toilet and a bubble under the picture
+.qual-grid .qcell { position: relative; }
+.qual-grid .qcell > p { margin: 0; }
+.qual-grid .qring {
+  position: absolute; left: 52%; top: 52%; width: 22%; aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  border: 5px solid var(--pop); box-shadow: 0 0 18px 4px var(--pop), inset 0 0 10px var(--pop); pointer-events: none;
+}
+.qual-grid .qpop {
+  position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%);
+  width: 100%; box-sizing: border-box; z-index: 5; text-align: center; font-size: 0.72em; line-height: 1.2;
+  background: var(--pop-bg); color: #ffffff; font-weight: 600; border: 3px solid var(--pop); border-radius: 8px; padding: 0.35em 0.55em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.qual-grid .qpop p { margin: 0; }
+.qual-grid .qpop::before {
+  content: ""; position: absolute; left: 50%; top: -10px; transform: translateX(-50%);
+  border: 11px solid transparent; border-top: 0; border-bottom-color: var(--pop); top: -13px;
+}
+.qual-grid .neg { --pop: #ff2d2d; --pop-bg: #5a1414; }
+.qual-grid .pos { --pop: #1f8bff; --pop-bg: #0f2f5c; }
+
+// Slide 12 (resultado 2): 2 x 4 saliency matrix; one crop shape so both rows line up
+.sal-grid img { aspect-ratio: 5 / 4; object-fit: cover; }
+.salres > p:first-of-type { margin: 0 0 0.2em; }
+.salres .colorbar { max-width: 560px; margin-top: 0.4em; }
+.salres .center-note { font-size: 0.8em; margin-top: 0.3em; }
+.salres .center-note p { margin: 0; }

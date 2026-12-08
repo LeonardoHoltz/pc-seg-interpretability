@@ -21,6 +21,7 @@ format:
     hash: true
     fig-align: center
     link-external-newwindow: true
+    embed-resources: true
 ---
 
 ## Contexto {.ctx}
@@ -143,7 +144,7 @@ atribuição e visualização — diretamente na cena, para modelos 3D modernos.
 
 ![](images/ceteris_paribus.png){.lightbox fig-alt="Painel de ceteris paribus com a curva de probabilidade por posição, ao lado da cena com a seta indicando a direção em que o objeto é movido."}
 
-Mover / rotacionar / escalar **um objeto** enquanto o restante da cena permanece fixo, para investigar
+Mover / rotacionar **um objeto** enquanto o restante da cena permanece fixo, para investigar
 a influência da **posição espacial e do contexto**.
 :::
 ::: {.prop-card}
@@ -194,6 +195,10 @@ e sua saliência é mapeada sobre **toda a cena**.
 - **Dois modelos, ambos treinados no ScanNet:** uma U-Net esparsa-convolucional (**SpConv**) e o
   Lighter Point Transformer (**LitePT**).
 
+::: {.source-note}
+Fontes: M. Schütz, [*Potree: Rendering Large Point Clouds in Web Browsers*](https://potree.org), TU Wien, 2016 · Pointcept Contributors, [*Pointcept: A Codebase for Point Cloud Perception Research*](https://github.com/Pointcept/Pointcept), 2023
+:::
+
 ::: notes
 Ponto essencial: apenas coordenadas, cor e normais vão ao modelo — os rótulos de ground-truth e de instância
 são deliberadamente omitidos, para que um resultado de interpretabilidade diga algo sobre o modelo,
@@ -204,74 +209,101 @@ não sobre rótulos vazados.
 
 ## O objeto como unidade de análise {.smaller}
 
-::: {.columns}
-::: {.column width="55%"}
-Cada instância é extraída da cena em sua própria octree, com caixa delimitadora,
-projeção no chão e âncora. Para cada objeto a ferramenta reporta:
+::: {.card-row .contrib .pipeline .objflow}
+::: {.prop-card}
+[Biblioteca de objetos]{.ct}
 
-- sua **classe majoritária** — a classe que a maioria dos pontos recebe, com a fração de pontos;
-- sua **distribuição média de classes** — probabilidades softmax top-3 mediadas sobre seus pontos;
-- além de classe do ground truth, tamanho e posição.
+![](images/panel_library.png){.lightbox fig-alt="Painel Object library filtrado por chair, listando cadeiras de várias cenas com silhueta, número de pontos, tamanho e botão Place."}
 
-::: {.fragment .highlight-box}
-Predições são lidas **por objeto**, não por ponto.
-:::
-:::
-::: {.column width="45%"}
-![Cartão de foco: `chair #52` — predito como *chair* (97,0% dos pontos), P média: chair 96,7%, wall
-3,0%.](images/focus_card_crop.png){width="100%"}
-:::
+Cada instância vira **sua própria octree**, de qualquer cena convertida.
 :::
 
----
+[→]{.link}
 
-## Edição de cena = intervenção contrafactual {.smaller}
+::: {.prop-card}
+[Objeto]{.ct}
 
-> *Isso ainda seria uma cadeira sem a mesa, em cima da mesa ou em outro cômodo?*
+![](images/chair52_front.svg){.lightbox fig-alt="Nuvem de pontos RGB de uma poltrona, chair #52 da cena scene0030_00, vista de frente."}
 
-Quatro edições, cada uma alterando as relações de **um** objeto e deixando todos os demais pontos intocados:
+`chair #52` — scene0030_00.
+:::
 
-- **Desconectar** — extrair um objeto como cópia solta e móvel.
-- **Inserir** — adicionar qualquer objeto da biblioteca (possivelmente cortado de outra cena).
-- **Transformar** — transladar, rotacionar em torno do eixo vertical, escalar (reamostrado ao espaçamento de pontos da cena).
-- **Reconectar** — integrar o objeto de volta à cena em sua nova pose.
+[→]{.link}
+
+::: {.prop-card}
+[Leitura por objeto]{.ct}
+
+![](images/focus_card_info.png){.lightbox fig-alt="Cartão de foco da chair #52: GT chair, predito chair (97,0% dos pontos), top-3 média chair 96,7%, wall 3,0%, floor 0,2%."}
+
+**Classe majoritária** e **top-3 da probabilidade média** dos pontos.
+:::
+
+[→]{.link}
+
+::: {.prop-card}
+[Antes do attach]{.ct}
+
+![](images/focus_card_loose.png){.lightbox fig-alt="Cartão do objeto solto: posição x, y, z, rotação, escala, reamostragem ao escalar e botões Attach, Drop to surface, Duplicate e Remove."}
+
+**Mover, rotacionar, escalar** — depois reconectar e re-segmentar.
+:::
+:::
 
 ::: {.callout-footer}
-Então a segmentação é simplesmente **re-executada** na cena editada.
+*Isso ainda seria uma cadeira sem a mesa, em cima da mesa ou em outro cômodo?* —
+cada edição muda as relações de **um** objeto e deixa todos os outros pontos intocados.
+:::
+
+::: notes
+Predições são lidas por objeto, não por ponto: classe majoritária (com a fração de pontos) e
+distribuição média de classes (top-3), além da classe GT, tamanho e posição.
+
+Quatro edições: desconectar (extrair como cópia solta), inserir (qualquer objeto da biblioteca,
+possivelmente de outra cena), transformar (transladar, rotacionar no eixo vertical, escalar com
+reamostragem ao espaçamento da cena) e reconectar (integrar de volta na nova pose). Depois a
+segmentação é simplesmente re-executada na cena editada.
 :::
 
 ---
 
-## Método 1 — Ceteris Paribus {.smaller}
+## Método 1 — Ceteris Paribus {.smaller .cp}
+
+Varia **o posicionamento de um objeto** mantendo **todo o resto da cena fixo**; após cada passo a cena é
+re-segmentada e plotamos a **probabilidade média do objeto** para a classe monitorada.
+
+::: {.cp-row}
+::: {.cp-fig .wide}
+![](images/cp_translate.svg){fig-alt="Sala vazia vista de cima em ângulo: uma cadeira em RGB no chão e quatro cópias azuis translúcidas ao longo de uma linha, com uma seta dupla indicando a varredura lateral."}
+
+**Transladar** passo a passo ao longo de um eixo
+:::
+::: {.cp-fig}
+![](images/cp_rotate.svg){fig-alt="Zoom na mesma cadeira com duas cópias azuis translúcidas giradas 45° e 90° e um arco com seta no chão indicando a rotação em torno do eixo vertical."}
+
+**Rotacionar** em torno do eixo vertical
+:::
+:::
+
+::: {.callout-footer}
+Uma queda na curva aponta a relação que a causou: entrar em uma mesa, sair do chão, aproximar-se de uma parede.
+:::
+
+::: notes
+A cadeira real aparece em RGB; as cópias azuis translúcidas são as posições que a varredura testa.
+A cena foi esvaziada (só chão e paredes) apenas para a figura; na ferramenta o resto da cena continua
+lá e fica exatamente igual em todos os passos.
+:::
+
+---
+
+## Método 2 — Saliência no nível do objeto sobre toda a cena {.smaller .sal}
 
 ::: {.columns}
-::: {.column width="55%"}
-Varia **uma feature de um objeto** — seu **posicionamento** — mantendo tudo o mais fixo:
-
-- mova-o passo a passo ao longo de um eixo, **ou**
-- rotacione-o em torno do eixo vertical.
-
-Após cada passo, toda a cena é re-segmentada e plotamos a **probabilidade média
-do objeto para a classe monitorada** vs. posição ou ângulo.
-
-Uma queda na curva pode ser associada à relação que a causou: entrar em uma mesa,
-sair do chão, aproximar-se de uma parede.
-:::
-::: {.column width="45%"}
-![](images/cp_schematic.svg){width="100%"}
-:::
-:::
-
----
-
-## Método 2 — Saliência no nível do objeto sobre toda a cena {.smaller}
-
+::: {.column width="47%"}
 O score é o **logit médio do objeto foco para a classe monitorada**.
 Seu gradiente é calculado em relação às entradas de **cada ponto da cena**, não apenas do objeto —
 assim **o contexto pode receber crédito ou culpa**.
 
-::: {.columns}
-::: {.column width="55%"}
 Quatro métodos de atribuição:
 
 - **gradiente** simples
@@ -282,85 +314,159 @@ Quatro métodos de atribuição:
 Exibido em uma **rampa divergente**: vermelho empurra o objeto *em direção à* classe, azul o empurra
 *para longe*, cinza não tem efeito.
 :::
-::: {.column width="45%"}
-![Saliência na cena do banheiro (SpConv).](images/saliency_bathroom.png){width="100%"}
+::: {.column width="53%"}
+![](images/saliency_fridge.png){.lightbox fig-alt="Cozinha da scene0011_00 colorida pela saliência input×gradiente da geladeira #19 para a classe refrigerator: pontos vermelhos e azuis na geladeira, na parede do canto e na bancada; o resto da cena quase neutro."}
 
 ::: {.colorbar}
 <div class="bar"></div>
 <div class="ticks"><span>−1 · afasta da classe</span><span>0</span><span>+1 · aproxima da classe</span></div>
 :::
+
+[Input × gradiente da geladeira #19 (contorno ciano) para *refrigerator* — LitePT, scene0011_00.]{.sal-caption}
 :::
 :::
 
 ---
 
-## Estudo de caso: a classe *toilet* {.smaller}
+## Estudo de caso: a classe *toilet* {.smaller .qual}
 
-Por que *toilet*? É comum em banheiros mas **incomum em outros lugares**, e tem bom desempenho
-no ScanNet — portanto suspeitamos que seu sucesso depende do **contexto da cena**, não apenas da forma.
+Comum em banheiros e **incomum em outros lugares**: o mesmo vaso, no banheiro e inserido numa cozinha, junto à parede.
 
-::: {.columns}
-::: {.column width="50%"}
-**Banheiro — vaso sanitário em seu lugar natural**
+::: {.qual-grid}
+[]{.qh}
 
-![](images/bathroom_pred.png){width="92%"}
+[RGB]{.qh}
 
-`toilet #20` → **91,6% dos pontos** · P média(toilet) = **86,9%**
+[Ground truth]{.qh}
+
+[Predição SpConv]{.qh}
+
+[Predição LitePT]{.qh}
+
+[Banheiro]{.qr}
+
+![](figures_paper/exp-bathroom.png){.lightbox group="toilet" fig-alt="RGB da cena do banheiro"}
+
+![](figures_paper/exp-bathroom-gt.png){.lightbox group="toilet" fig-alt="Ground truth da cena do banheiro"}
+
+![](figures_paper/exp-bathroom-spconv.png){.lightbox group="toilet" fig-alt="Predição SpConv da cena do banheiro"}
+
+![](figures_paper/exp-bathroom-litept.png){.lightbox group="toilet" fig-alt="Predição LitePT da cena do banheiro"}
+
+[Cozinha]{.qr}
+
+![](figures_paper/exp-kitchen-toilet.png){.lightbox group="toilet" fig-alt="RGB da cena da cozinha com o toilet inserido"}
+
+![](figures_paper/exp-kitchen-toilet-gt.png){.lightbox group="toilet" fig-alt="Ground truth da cena da cozinha com o toilet inserido"}
+
+::: {.qcell}
+![](figures_paper/exp-kitchen-toilet-spconv.png){.lightbox group="toilet" fig-alt="Predição SpConv da cena da cozinha com o toilet inserido"}
+
+[]{.qring .neg .fragment fragment-index=1}
+
+::: {.qpop .neg .fragment fragment-index=1}
+Há algo na cena influenciando **negativamente** P(toilet)?
 :::
-::: {.column width="50%"}
-**Transplantado próximo a uma parede em outro cômodo**
-
-![](images/transplant_pred.png){width="92%"}
-
-`toilet #31` → **71,1% dos pontos = sink** · P média(toilet) = **24,9%**
 :::
+
+::: {.qcell}
+![](figures_paper/exp-kitchen-toilet-litept.png){.lightbox group="toilet" fig-alt="Predição LitePT da cena da cozinha com o toilet inserido"}
+
+[]{.qring .pos .fragment fragment-index=2}
+
+::: {.qpop .pos .fragment fragment-index=2}
+E se eu **afastasse o objeto da parede**?
+:::
+:::
+
 :::
 
 ::: notes
-Os números exatos: vaso no banheiro 91,6% correto; movido para a cena da cozinha/sala de jantar
-vira sink. LitePT se mantém próximo à parede; SpConv erra o vaso transplantado.
+Linha de cima: banheiro original — os dois modelos segmentam o vaso corretamente.
+Linha de baixo: o vaso inserido na cozinha, junto à parede — o LitePT ainda o segmenta como toilet,
+o SpConv não. Clique em qualquer imagem para ampliar e navegar entre as oito.
 :::
 
 ---
 
-## Resultado 1 — o contexto é uma âncora {.smaller}
+## Resultado 1 — o contexto é uma âncora {.smaller .cpres}
 
 ::: {.columns}
-::: {.column width="50%"}
-![Varrendo o vaso transplantado ao longo de X (seta = direção da varredura).](images/cp_scene_arrow.png){width="100%"}
-:::
-::: {.column width="50%"}
-![](images/cp_chart.svg){width="100%"}
+::: {.column width="46%"}
+![](figures_paper/exp-kitchen-toilet.png){.lightbox fig-alt="Cozinha da scene0011_01 com o vaso inserido junto à parede, contornado em ciano."}
 
-::: {.fragment .highlight-box}
-P(toilet) **atinge o pico próximo à parede** onde estava conectado, e **colapsa** ao se afastar.
+[A varredura em X **aproxima e afasta o vaso da câmera**: ele sai de perto da mesa, encosta na parede e
+passa para o **outro lado** dela. A vista lateral ao lado mostra esse caminho.]{.cp-note}
+:::
+::: {.column width="54%"}
+![](images/cp_side_view.svg){.lightbox fig-alt="Gráfico da probabilidade média de toilet por posição em X (LitePT): 0,02 a 3,3 m, 0,80 a 4,9 m, 0,98 a 6,5 m junto à parede, 0,87 a 8,0 m do outro lado da parede e 0,05 a 9,6 m. Abaixo, uma vista lateral no mesmo eixo: câmera à esquerda, cinco ícones de vaso no chão e a parede entre a terceira e a quarta posição."}
+
+::: {.highlight-box}
+P(toilet) fica alta **dos dois lados da parede** e **colapsa** longe dela.
 A predição depende de uma **âncora local**, não do objeto como um todo.
 :::
 :::
 :::
 
+::: notes
+A imagem tem a mesma perspectiva da cozinha do slide anterior: a câmera olha para a parede, então mover o
+vaso em X o aproxima ou afasta da câmera — não é um movimento lateral na imagem. Por isso a vista lateral:
+o vaso parte de perto da mesa (3,3 m), encosta na parede (6,5 m), atravessa para o outro lado (8,0 m)
+e se afasta (9,6 m). A probabilidade só é alta perto da parede, de qualquer lado.
+:::
+
 ---
 
-## Resultado 2 — onde o SpConv olha {.smaller}
+## Resultado 2 — onde o SpConv olha {.smaller .salres}
 
-::: {.columns}
-::: {.column width="48%"}
-![Saliência, vaso transplantado (SpConv).](images/saliency_transplant.png){width="94%"}
+SpConv **erra** o vaso na cozinha: os quatro métodos dão atribuição **negativa** ao **chão logo abaixo** dele.
+
+::: {.qual-grid .sal-grid}
+[]{.qh}
+
+[Gradiente]{.qh}
+
+[Input × Gradiente]{.qh}
+
+[DeepLIFT]{.qh}
+
+[Integrated Gradients]{.qh}
+
+[Banheiro]{.qr}
+
+![](figures_paper/exp-spconv-grad-bathroom.png){.lightbox group="saliency" fig-alt="Saliência Gradiente do SpConv para a classe toilet no banheiro."}
+
+![](figures_paper/exp-spconv-inputxgrad-bathroom.png){.lightbox group="saliency" fig-alt="Saliência Input × Gradiente do SpConv para a classe toilet no banheiro."}
+
+![](figures_paper/exp-spconv-deeplift-bathroom.png){.lightbox group="saliency" fig-alt="Saliência DeepLIFT do SpConv para a classe toilet no banheiro."}
+
+![](figures_paper/exp-spconv-ig-bathroom.png){.lightbox group="saliency" fig-alt="Saliência Integrated Gradients do SpConv para a classe toilet no banheiro."}
+
+[Cozinha]{.qr}
+
+![](figures_paper/exp-spconv-grad-saliency.png){.lightbox group="saliency" fig-alt="Saliência Gradiente do SpConv para a classe toilet no vaso inserido na cozinha."}
+
+![](figures_paper/exp-spconv-inputxgrad-saliency.png){.lightbox group="saliency" fig-alt="Saliência Input × Gradiente do SpConv para a classe toilet no vaso inserido na cozinha."}
+
+![](figures_paper/exp-spconv-deeplift-saliency.png){.lightbox group="saliency" fig-alt="Saliência DeepLIFT do SpConv para a classe toilet no vaso inserido na cozinha."}
+
+![](figures_paper/exp-spconv-ig-saliency.png){.lightbox group="saliency" fig-alt="Saliência Integrated Gradients do SpConv para a classe toilet no vaso inserido na cozinha."}
+
+:::
 
 ::: {.colorbar}
 <div class="bar"></div>
 <div class="ticks"><span>−1 · afasta da classe</span><span>0</span><span>+1 · aproxima da classe</span></div>
 :::
-:::
-::: {.column width="52%"}
-- SpConv **erra** o vaso transplantado.
-- Todos os quatro métodos atribuem ao **chão diretamente abaixo** do vaso uma atribuição **negativa**.
-- Este vaso se conecta à **parede**, não ao chão — o modelo parece não reconhecer a estrutura de suporte que normalmente espera abaixo de um vaso.
 
 ::: {.fragment .center-note}
-Mas a saliência apenas mostra **onde a rede olha**, não *por quê* — ela não resolve a causalidade (cf. crítica de Rudin à explicação post-hoc).
+Mas a saliência mostra **onde a rede olha**, não *por quê* (cf. crítica de Rudin à explicação post-hoc).
 :::
-:::
+
+::: notes
+Linha de cima: saliência do SpConv para toilet no banheiro original; linha de baixo: o mesmo vaso inserido na
+cozinha. Este vaso se conecta à parede, não ao chão — o modelo parece não reconhecer a estrutura de suporte que
+normalmente espera abaixo de um vaso. Clique em qualquer imagem para ampliar e navegar entre as oito.
 :::
 
 ---
@@ -382,7 +488,7 @@ em um experimento que um analista pode **executar e inspecionar** é o ponto cen
 
 ---
 
-## Limitações e trabalhos futuros {.smaller}
+## Limitações e trabalhos futuros
 
 ::: {.columns}
 ::: {.column width="50%"}
@@ -391,7 +497,6 @@ em um experimento que um analista pode **executar e inspecionar** é o ponto cen
 - A ferramenta **não** detecta âncoras ou relações relevantes automaticamente — o analista escolhe o que mover e para onde.
 - Avaliação é um **estudo de caso qualitativo**: uma classe, duas arquiteturas, ScanNet interno.
 - Atribuições de gradiente **variam com o método e o baseline**.
-- Ablação contrastiva e visualização de features **não produziram resultados conclusivos**.
 :::
 ::: {.column width="50%"}
 **Trabalhos futuros**
@@ -412,10 +517,6 @@ em um experimento que um analista pode **executar e inspecionar** é o ponto cen
 3. **Ceteris paribus** revela âncoras espaciais; **saliência em toda a cena** mostra onde crédito
    e culpa recaem — contexto incluído.
 4. O caso do *toilet* mostra modelos com acurácia igual **dependendo do contexto de formas diferentes**.
-
-::: {.fragment .center-note}
-Código e ferramenta: *Point Cloud Interpretability Tool (PCIT)* — Potree para ver, Pointcept para predizer.
-:::
 
 ---
 
