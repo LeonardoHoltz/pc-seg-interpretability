@@ -1,0 +1,22 @@
+{{< include slides.qmd >}}
+
+---
+# Light-theme version of slides.qmd: same content, edit slides.qmd only.
+# This block comes after the include so it wins over the included front matter; it replaces
+# the whole revealjs map, so keep these options in step with slides.qmd.
+format:
+  revealjs:
+    theme: [default, custom.scss, light.scss]
+    slide-number: c/t
+    width: 1280
+    height: 720
+    center-title-slide: true
+    incremental: false
+    transition: fade
+    controls: true
+    progress: true
+    hash: true
+    fig-align: center
+    link-external-newwindow: true
+    embed-resources: true
+---

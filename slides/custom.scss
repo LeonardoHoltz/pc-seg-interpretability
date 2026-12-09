@@ -1,15 +1,16 @@
 /*-- scss:defaults --*/
 // Palette — dark, matches the tool's own UI
-$accent: #5aa9ff;       // primary accent (links, borders, rules)
-$accent-soft: #9ec5ff;  // lighter accent for labels and notes
-$body-bg: #0e1116;
-$body-color: #e8ecf1;
-$link-color: $accent;
-$selection-bg: #2a4a73;
+$accent: #5aa9ff !default;       // primary accent (links, borders, rules)
+$accent-soft: #9ec5ff !default;  // lighter accent for labels and notes
+$body-bg: #0e1116 !default;
+$body-color: #e8ecf1 !default;
+$link-color: $accent !default;
+$selection-bg: #2a4a73 !default;
 
-$presentation-heading-color: #ffffff;
+$presentation-heading-color: #ffffff !default;
 $presentation-heading-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
 $presentation-font-size-root: 30px;
+$img-shadow: 0 6px 24px rgba(0, 0, 0, 0.5) !default;
 
 /*-- scss:rules --*/
 .reveal h1,
@@ -100,7 +101,7 @@ $presentation-font-size-root: 30px;
 // Figures — never overflow into captions or the slide number
 .reveal img {
   border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: $img-shadow;
   max-height: 62vh;
   object-fit: contain;
 }

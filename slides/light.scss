@@ -1,0 +1,26 @@
+/*-- scss:defaults --*/
+// Light palette, layered over custom.scss (theme: [default, custom.scss, light.scss])
+$accent: #1a66c9;
+$accent-soft: #2558a3;
+$body-bg: #ffffff;
+$body-color: #1f2933;
+$link-color: $accent;
+$selection-bg: #cfe2ff;
+$presentation-heading-color: #10161d;
+$img-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+
+/*-- scss:rules --*/
+// custom.scss hard-codes some greys/whites for the dark background
+#title-slide .title { color: $presentation-heading-color; }
+#title-slide .quarto-title-affiliation { color: #4d5966; }
+// dark logo variant (white text) would vanish on white
+.reveal img.logo-dark { filter: invert(1) hue-rotate(180deg); }
+.reveal figcaption, .sal .sal-caption { color: #5b6774; }
+.arch .box .s { color: #4d5966; }
+.colorbar .ticks, .cpres .cp-note { color: #3e4a57; }
+.reveal .source-note { color: #5b6774; }
+.reveal .source-note a, .qual-grid .qh, .qual-grid .qr { color: $accent-soft; }
+.qual-grid .qpop { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
+// Slide 8: the ceteris paribus SVGs are transparent and drawn for a dark page (white arrows/arc,
+// pale floor), so give them back a dark panel, like the app screenshots
+.cp .cp-fig img { background: #0e1116; border-radius: 8px; padding: 0.5em; box-sizing: border-box; box-shadow: $img-shadow; }

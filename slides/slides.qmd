@@ -185,7 +185,7 @@ e sua saliência é mapeada sobre **toda a cena**.
 ::: {.prop-card}
 [Serviço de inferência]{.ct}
 
-![](images/pointcept_logo.png){.lightbox fig-alt="Logo do Pointcept."}
+![](images/pointcept_logo.png){.lightbox .logo-dark fig-alt="Logo do Pointcept."}
 
 **Pointcept** na GPU: executa o modelo, troca de modelos sem reiniciar.
 :::
